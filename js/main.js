@@ -1,0 +1,184 @@
+import { S, on, emit, change, open, undo, redo, select, selected, patch, setPrint, printSettings, PROFILES, saveNow } from './state.js';
+import { newDoc, newPage, renderDoc, buildJob, toCanvas, seriesCount } from './doc.js';
+import { make, SHAPES, LINES, FRAMES, shapePath, newId, MM } from './elements.js';
+import { h, icon, btn, ibtn, range, text, area, select as sel, toggle, seg, row, group, more, note, toast, dialog, pickFile, saveBlob } from './ui.js';
+import { TEMPLATES } from './templates.js';
+import { GENS } from './generators.js';
+import { CODES } from './codes.js';
+import { parseCSV } from './vars.js';
+import { pack, bitmap, stack } from './raster.js';
+import { encodeJob, startPackets, endPackets, feedPackets, cmd, WIDTH, frame } from './protocol.js';
+import { Printer, Cancelled } from './ble.js';
+import * as stage from './stage.js';
+import { props, layers, removeSel, duplicate, codeInfo } from './props.js';
+import { add, addImage, iconPicker, codeWizard, drawDialog, QR_KINDS } from './add.js';
+import * as conv from './convert.js';
+import * as store from './store.js';
+
+const $ = id => document.getElementById(id), printer = new Printer(); let tab = store.pref.get('tab', 'add');
+const guard = f => async (...a) => { try { return await f(...a); } catch (e) { if (e.quiet) return; console.error(e); toast(e.message || String(e), e instanceof Cancelled ? '' : 'bad'); } };
+const tile = (label, ic, f, o = {}) => h('button', { type: 'button', class: 'tile', onclick: guard(f), ...o }, typeof ic === 'string' ? icon(ic, 26, 1.7) : ic, h('span', {}, label));
+const tiles = (...t) => h('div', { class: 'tiles' }, ...t);
+
+// ---------- Elemente ----------
+const shapeIcon = s => { const c = h('canvas', { width: 64, height: 64 }), g = c.getContext('2d'); g.lineWidth = 4; g.lineJoin = 'round'; g.strokeStyle = getComputedStyle(document.body).color; g.stroke(shapePath(s, 6, 10, 52, 44, 4)); return c; };
+function panelAdd() {
+  return [
+    tiles(
+      tile('Text', 'type', () => { add('text'); emit('edit'); }), tile('Cod QR', 'qr-code', () => add('code')), tile('Cod de bare', 'barcode', () => add('code', { kind: 'code128', text: CODES.code128.ex, w: 368, h: 130 })), tile('Marker AR', 'scan-line', () => add('code', { kind: 'aruco', text: '7' })),
+      tile('Imagine', 'image', async () => { for (const f of await pickFile('image/*', { multiple: true })) await addImage(f); }), tile('Pictogramă', 'heart', () => iconPicker(k => add('icon', { icon: k }))), tile('Emoji', 'sticker', () => { add('emoji'); emit('edit'); }), tile('Desen liber', 'pencil', () => drawDialog()),
+      tile('Tabel', 'table', () => add('table')), tile('Linie', 'minus', () => add('line')), tile('Chenar', 'frame', () => { add('frame'); }), tile('Titlu negru', 'type-outline', () => add('text', { text: 'TITLU', fx: 'invert', pad: 8, radius: 12, size: 56 }))),
+    group('Forme', h('div', { class: 'shapes' }, Object.entries(SHAPES).map(([k, l]) => h('button', { type: 'button', title: l, 'aria-label': l, onclick: () => add('shape', { shape: k, ...(['star', 'heart', 'burst', 'hexagon', 'pentagon', 'cat'].includes(k) ? { w: 140, h: 140 } : {}) }) }, shapeIcon(k))))),
+    group('Separatoare', h('div', { class: 'chips' }, Object.entries(LINES).map(([k, l]) => h('button', { type: 'button', class: 'chip', onclick: () => add('line', { style: k, ...(['hearts', 'stars', 'paws', 'cut'].includes(k) ? { h: 32, stroke: 3 } : {}) }) }, l)))),
+    group('Straturi', h('div', { id: 'layers' }, layers())),
+  ];
+}
+// ---------- Șabloane ----------
+let tplCat = 'Toate';
+async function thumb(box, t) { try { const d = newDoc(t.name, t.page, typeof t.els === 'function' ? t.els() : t.els); if (t.series) d.series = t.series; const r = await renderDoc(d); r.canvas.setAttribute('aria-hidden', 'true'); if (d.page.shape === 'circle') r.canvas.style.borderRadius = '50%'; box.replaceChildren(r.canvas); } catch (e) { console.error(t.name, e); } }
+const fromTpl = t => { const d = newDoc(t.name, t.page, (typeof t.els === 'function' ? t.els() : t.els).map(e => ({ ...e, id: newId() }))); if (t.series) d.series = { ...t.series }; open(d); if (!wide()) collapse(false); toast(`Șablon deschis: ${t.name}`); };
+function panelTpl() {
+  const grid = h('div', { class: 'tpls' }), cats = ['Toate', ...new Set(TEMPLATES.map(t => t.cat)), 'Ale mele'], chips = h('div', { class: 'chips' });
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { io.unobserve(e.target); thumb(e.target.querySelector('.th'), e.target.tpl); } }), { rootMargin: '200px' });
+  const fill = async () => {
+    chips.replaceChildren(...cats.map(c => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(c === tplCat), onclick: () => { tplCat = c; fill(); } }, c))); const mine = tplCat === 'Ale mele' ? await store.all('templates').catch(() => []) : null;
+    const list = mine || TEMPLATES.filter(t => tplCat === 'Toate' || t.cat === tplCat); grid.replaceChildren(...list.map(t => { const c = h('div', { class: 'tpl' + (t.page?.land ? ' land' : '') }, h('button', { type: 'button', onclick: () => fromTpl(t) }, h('div', { class: 'th' }), h('span', {}, t.name)), mine && ibtn('Șterge șablonul', 'trash', async () => { await store.del('templates', t.id); fill(); }, 'del')); c.tpl = t; io.observe(c); return c; }));
+    if (!list.length) grid.replaceChildren(note('Nu ai încă șabloane proprii. Deschide un proiect și apasă „Salvează ca șablon”.'));
+  }; fill();
+  return [chips, grid, btn('Salvează foaia curentă ca șablon', 'save', guard(async () => { if (!S.doc.els.length) throw new Error('Foaia e goală.'); let n = S.doc.name; if (await dialog('Salvează ca șablon', text('Numele șablonului', n, v => { n = v; }), [{ label: 'Salvează', icon: 'check', cls: 'primary', value: 'ok' }]) === 'ok') { await store.put('templates', { id: newId(), name: n || 'Șablon', page: S.doc.page, series: S.doc.series, els: S.doc.els }); tplCat = 'Ale mele'; fill(); } }), 'wide')];
+}
+// ---------- Generatoare ----------
+function panelGen() {
+  return [
+    group('Coduri QR gata formatate', tiles(Object.entries(QR_KINDS).map(([k, v]) => tile(v.l, v.i, () => codeWizard(t => { add('code', { text: t, w: 240, h: 240 }); }, k))))),
+    group('Coduri de bare și 2D', h('div', { class: 'chips' }, Object.entries(CODES).filter(([k]) => k !== 'qrcode').map(([k, v]) => h('button', { type: 'button', class: 'chip', title: v.hint, onclick: () => add('code', { kind: k, text: v.ex, ...(v.d2 && k !== 'pdf417' ? {} : { w: 368, h: 130 }) }) }, v.label)))),
+    group('Pagini generate', tiles(Object.entries(GENS).map(([k, g]) => tile(g.label, g.icon, () => { if (g.wide && !S.doc.els.length) change(d => { d.page = { ...d.page, land: true, auto: true, across: 16 }; }); add('gen', { gen: k, w: g.w, h: g.h, params: { ...g.def(), ...(g.def().seed ? { seed: 1 + Math.floor(Math.random() * 99999) } : {}) } }, g.wide && S.doc.page.land ? { x: 8, y: 8 } : null); })))),
+    group('Serii', note('Numerotează automat etichete sau tipărește câte una pentru fiecare rând dintr-un tabel.'), btn('Deschide seria', 'hash', () => { go('print'); setTimeout(() => $('series')?.scrollIntoView({ block: 'start' }), 50); }, 'wide')),
+  ];
+}
+// ---------- Convertoare ----------
+async function importPdf(file) {
+  let r = '', trim = true, strips = 1;
+  if (await dialog('PDF în foaie', [text('Pagini (ex. 1, 3-5; gol = toate, maximum 20)', '', v => { r = v; }), toggle('Taie marginile albe', true, v => { trim = v; }), seg('Mărime', '1', { 1: 'O lățime de rolă', 2: '2 fâșii', 3: '3 fâșii', 4: '4 fâșii' }, v => { strips = +v; }), note('O pagină A4 pe o singură lățime iese mică. Cu 3–4 fâșii lipite una lângă alta textul devine lizibil.')], [{ label: 'Convertește', icon: 'check', cls: 'primary', value: 'ok' }]) !== 'ok') return;
+  toast('Convertesc PDF-ul…'); const W = 384 * strips, pages = await conv.pdfPages(file, { pages: n => conv.parseRange(r, n), trim, width: W }); if (!pages.length) throw new Error('Nicio pagină nu se potrivește cu selecția.');
+  let y = 0; const els = pages.map(p => { const e = make('image', { src: p.src, x: 0, y, w: W, h: Math.round(W * p.h / p.w), dither: 'threshold', threshold: 170, brightness: 0, contrast: 0, gamma: 1, sharpen: 30, levels: false }); y += e.h + 16; return e; }); open(newDoc(file.name.replace(/\.pdf$/i, ''), { across: 48 * strips, auto: true }, els));
+}
+async function importText(src, name) {
+  const items = conv.markdown(src).slice(0, 200); if (!items.length) throw new Error('Fișierul e gol.'); const d = newDoc(name, { auto: true }); const vars = await import('./vars.js'), E = await import('./elements.js'); let y = 8; await E.prepare(items.map(o => make(o.type, o)));
+  for (const o of items) { const e = make(o.type, { ...o, x: 8, y, w: 368 }); d.els.push(e); y += E.sizeOf(e, vars.makeVars(d)).h + 10; } open(d);
+}
+async function loadCSV(src) { const d = parseCSV(src); if (!d.rows.length) throw new Error('Tabelul are nevoie de un rând cu titluri și cel puțin un rând cu date.'); change(x => { x.data = d; }); toast(`${d.rows.length} rânduri încărcate. Folosește ${d.cols.slice(0, 3).map(c => `{${c}}`).join(', ')} în texte și coduri.`); }
+async function importAny(f) {
+  if (/pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)) return importPdf(f); if (/^image\//.test(f.type)) return addImage(f); if (/\.json$/i.test(f.name)) return importProject(f); if (/\.csv$/i.test(f.name)) return csvChoice(await f.text());
+  if (/\.(ttf|otf|woff2?)$/i.test(f.name)) { const n = await conv.addFont(f); toast(`Fontul „${n}” e gata de folosit.`); return; } if (/^text\//.test(f.type) || /\.(md|txt)$/i.test(f.name)) return importText(await f.text(), f.name.replace(/\.\w+$/, '')); throw new Error('Nu știu să convertesc fișierul acesta.');
+}
+async function csvChoice(src) { const r = await dialog('Ce facem cu tabelul?', note('Îl poți pune pe foaie ca tabel sau poți tipări câte o etichetă pentru fiecare rând.'), [{ label: 'Tabel pe foaie', icon: 'table', value: 't' }, { label: 'O etichetă pe rând', icon: 'layers', cls: 'primary', value: 's' }]); if (r === 't') { const d = parseCSV(src); add('table', { text: [d.cols, ...d.rows].map(x => x.join(' | ')).join('\n'), size: 22 }); } else if (r === 's') await loadCSV(src); }
+async function importProject(f) { let d; try { d = JSON.parse(await f.text()); } catch {} if (d?.app !== 'atelier-mx05' || !Array.isArray(d.doc?.els)) throw new Error('Fișierul nu e un proiect salvat din această aplicație.'); const base = newDoc(String(d.doc.name || 'Proiect'), d.doc.page); open({ ...base, series: { ...base.series, ...d.doc.series }, data: d.doc.data || null, els: d.doc.els.map(e => ({ ...make(e.type), ...e, id: newId() })) }); }
+async function paste() { try { for (const it of await navigator.clipboard.read()) { const t = it.types.find(x => x.startsWith('image/')); if (t) return void await addImage(await it.getType(t)); if (it.types.includes('text/plain')) { const s = await (await it.getType('text/plain')).text(); if (s.trim()) return void add('text', { text: s, size: 30, bold: false, align: 'left' }); } } toast('Clipboardul e gol.'); } catch { toast('Browserul nu a permis citirea clipboardului.', 'bad'); } }
+function panelConv() {
+  let src = '', mode = 'morse', out = h('output', { class: 'out' }); const upd = () => { out.textContent = conv.TRANSFORMS[mode][1](src) || '…'; }; upd(); const one = (accept, f, o) => async () => { for (const x of await pickFile(accept, o)) await f(x); };
+  return [
+    tiles(tile('Fotografie', 'image', one('image/*', f => addImage(f, { x: 0 }), { multiple: true })), tile('Cameră', 'camera', one('image/*', f => addImage(f), { capture: 'environment' })), tile('Foto în contur', 'slash', one('image/*', f => addImage(f, { effect: 'edges', dither: 'threshold', threshold: 170, sharpen: 0 }))), tile('PDF', 'file-text', one('application/pdf,.pdf', importPdf)),
+      tile('Text / Markdown', 'file-input', one('.txt,.md,text/plain,text/markdown', async f => importText(await f.text(), f.name.replace(/\.\w+$/, '')))), tile('CSV', 'table-2', one('.csv,text/csv', async f => csvChoice(await f.text()))), tile('Lipește', 'clipboard-paste', paste), tile('Font propriu', 'type-outline', one('.ttf,.otf,.woff,.woff2', async f => toast(`Fontul „${await conv.addFont(f)}” e gata de folosit.`))),
+      tile('Proiect', 'folder-open', one('.json,application/json', importProject))),
+    note('Poți trage fișiere direct peste foaie sau le poți lipi cu Ctrl+V. Dacă instalezi aplicația pe telefon, apare și în meniul „Distribuie” al galeriei.'),
+    group('Convertor de text', area('Textul tău', '', v => { src = v; upd(); }, { placeholder: 'Scrie sau lipește aici' }), sel('Transformă în', mode, Object.fromEntries(Object.entries(conv.TRANSFORMS).map(([k, v]) => [k, v[0]])), v => { mode = v; upd(); }), out, btn('Adaugă pe foaie', 'plus', () => { if (!src.trim()) return toast('Scrie mai întâi un text.', 'bad'); add('text', { text: conv.TRANSFORMS[mode][1](src), size: 32, ...(mode === 'binary' || mode === 'hex' ? { font: 'JetBrains Mono', size: 24 } : {}) }); }, 'wide')),
+  ];
+}
+// ---------- Pagină ----------
+const SIZES = { 'Rolă continuă': { across: 48, auto: true, land: false, shape: 'rect' }, 'Banner culcat': { across: 48, auto: true, land: true, shape: 'rect' }, '48 × 25': { across: 48, len: 25 }, '48 × 30': { across: 48, len: 30 }, '40 × 30': { across: 40, len: 30 }, '30 × 20': { across: 30, len: 20 }, '40 × 60': { across: 40, len: 60 }, 'Rotund 40': { across: 40, len: 40, shape: 'circle' }, 'Rotund 48': { across: 48, len: 48, shape: 'circle' }, 'Card 85 × 48': { across: 48, len: 85, land: true }, 'Poster 2 fâșii': { across: 96, len: 130 }, 'Poster 3 fâșii': { across: 144, len: 200 } };
+function panelPage() {
+  const p = S.doc.page, set = (o, k) => change(d => { d.page = { ...d.page, ...o }; }, k), re = o => { set(o); show(); };
+  return [
+    text('Numele proiectului', S.doc.name, v => { change(d => { d.name = v; }, 'name'); $('docname').textContent = v || 'Fără titlu'; }),
+    group('Format (mm)', h('div', { class: 'chips' }, Object.entries(SIZES).map(([k, o]) => { const n = { auto: false, land: false, shape: 'rect', ...o }; return h('button', { type: 'button', class: 'chip', 'aria-pressed': String(Object.entries(n).every(([a, b]) => p[a] === b)), onclick: () => re(n) }, k); })), note('Hârtia are 57 mm, dar capul de tipărire acoperă 48 mm. Formatele mai late se taie singure în fâșii.')),
+    seg('Orientare', p.land ? 'l' : 'p', { p: 'Pe înălțime', l: 'Culcat (pe lungul rolei)' }, v => re({ land: v === 'l' })), toggle('Lungime automată, după conținut', p.auto, v => re({ auto: v, len: Math.max(10, Math.round((stage.last ? (p.land ? stage.last.w : stage.last.h) : 480) / MM)) })),
+    range('Lățime pe rolă', p.across, 10, 192, 1, v => v >= 5 && v <= 192 && set({ across: v }, 'across'), 'mm'), p.auto ? null : range('Lungime', p.len, 8, 300, 1, v => v >= 5 && v <= 2000 && set({ len: v }, 'len'), 'mm'), range('Margine', p.margin, 0, 10, .5, v => set({ margin: v }, 'margin'), 'mm'),
+    seg('Forma etichetei (doar ghidaj)', p.shape, { rect: 'Dreaptă', round: 'Rotunjită', circle: 'Rotundă' }, v => set({ shape: v })),
+    group('Fișier', row(btn('Imagine PNG', 'download', guard(async () => { const r = await renderDoc(S.doc); r.canvas.toBlob(b => saveBlob(b, (S.doc.name || 'foaie') + '.png')); })), btn('Proiect', 'save', () => saveBlob(new Blob([JSON.stringify({ app: 'atelier-mx05', v: 1, doc: S.doc })], { type: 'application/json' }), (S.doc.name || 'proiect') + '.json'))), btn('Golește foaia', 'eraser', () => { change(d => { d.els = []; }); select(null); toast('Foaie golită. O poți recupera cu Înapoi.'); }, 'wide')),
+  ];
+}
+// ---------- Tipărire ----------
+let progress = 0;
+const raw16 = e => Math.round(e / 100 * 0xffff), jobOpts = s => ({ energy: raw16(s.energy), speed: s.speed, feed: Math.round(s.feed * MM), feedMode: s.feedMode, compress: s.compress, mode: +s.mode, quality: +s.quality }), link = s => ({ chunk: s.chunk, delay: s.delay });
+let wl; const wake = async v => { try { if (v) wl = await navigator.wakeLock?.request('screen'); else { await wl?.release(); wl = null; } } catch {} };
+async function sendJob(packets) {
+  const s = printSettings(); if (!printer.connected) await printer.connect(); const stop = printer.alerts.filter(a => a !== 'Baterie descărcată'); if (stop.length) { await printer.query(); await new Promise(r => setTimeout(r, 400)); if (printer.alerts.some(a => a !== 'Baterie descărcată')) throw new Error(`Imprimanta anunță: ${printer.alerts.join(', ').toLowerCase()}.`); }
+  progress = 0; await wake(true); try { await printer.send(packets, { ...link(s), job: true, onCancel: endPackets({ ...jobOpts(s), feed: 80 }), onProgress: v => { progress = v; status(); } }); toast('Trimis la imprimantă.', 'good'); } finally { await wake(false); progress = 0; status(); }
+}
+const doPrint = guard(async (rng) => {
+  if (printer.busy) return; if (!S.doc.els.some(e => !e.hidden)) throw new Error('Foaia e goală. Adaugă ceva înainte de tipărire.');
+  // conectarea cere gestul utilizatorului, deci vine prima
+  if (!printer.connected) await printer.connect(); const s = printSettings(), job = await buildJob(S.doc, s, rng); if (job.errors.length && await dialog('Foaia are probleme', [job.errors.map(e => note(e, 'bad'))], [{ label: 'Tipărește oricum', value: 'ok' }]) !== 'ok') return;
+  await sendJob(encodeJob(pack(job.bitmap), jobOpts(s)));
+});
+const preview = guard(async () => { const s = printSettings(), job = await buildJob(S.doc, s), c = toCanvas(job.bitmap); c.className = 'final'; await dialog('Exact ce iese din imprimantă', [note(`${job.pages} ${job.pages === 1 ? 'bucată' : 'bucăți'}, ${(job.bitmap.h / MM / 10 + s.feed / 10).toFixed(1).replace('.', ',')} cm de hârtie`), h('div', { class: 'finalwrap' }, c)], [{ label: 'Tipărește', icon: 'printer', cls: 'primary', run: () => { doPrint(); } }]); });
+const calibrate = guard(async () => {
+  if (!printer.connected) await printer.connect(); const s = printSettings(), out = [];
+  for (const e of [10, 20, 30, 40, 50, 65, 80]) { const d = newDoc('', { auto: true, margin: 1 }, [make('text', { text: `Căldură ${e}%`, x: 8, y: 4, w: 190, size: 26, align: 'left' }), make('code', { text: 'MX05 ' + e, x: 210, y: 0, w: 76, h: 76 }), ...[25, 50, 75].map((t, i) => make('shape', { x: 294 + i * 28, y: 6, w: 26, h: 60, fill: 'gray', tone: t, stroke: 0 })), make('text', { text: 'text mic: ăâîșț 0123456789', x: 8, y: 42, w: 196, size: 14, align: 'left', bold: false })]), r = await buildJob(d, { ...s, copies: 1, cut: false, gap: 0, flip: false, mirror: false, invert: false, align: 'center', offset: 0 }); out.push(...encodeJob(pack(r.bitmap), { ...jobOpts(s), energy: raw16(e), feed: e === 80 ? jobOpts(s).feed : 6 })); }
+  await sendJob(out);
+});
+function panelPrint() {
+  const s = printSettings(), set = k => v => setPrint({ [k]: v }), ser = S.doc.series, n = seriesCount(S.doc), setSer = k => v => change(d => { d.series = { ...d.series, [k]: v }; }, 'ser' + k); let from = 1, to = n;
+  return [
+    h('div', { id: 'pstat' }),
+    seg('Material', S.print.profile, Object.fromEntries(Object.entries(S.profiles).map(([k, v]) => [k, v.label])), v => { setPrint({ profile: v }); show(); }),
+    range('Căldură (cât de negru)', s.energy, 1, 100, 1, set('energy'), '%'), range('Timp pe linie (mai mare = mai lent și mai curat)', s.speed, 10, 80, 1, set('speed')), s.energy > 70 ? note('Peste 70% hârtia se poate lipi de cap și bateria se golește repede.', 'warn') : null,
+    range('Copii', s.copies, 1, 50, 1, v => { set('copies')(Math.max(1, Math.round(v))); }), range('Spațiu între bucăți', s.gap, 0, 30, .5, set('gap'), 'mm'), range('Hârtie scoasă la final', s.feed, 0, 40, 1, set('feed'), 'mm'), toggle('Linie de tăiere între bucăți', s.cut, set('cut')),
+    row(btn('Vezi rezultatul', 'eye', preview), btn('Test de căldură', 'flask-conical', calibrate)), row(btn('Scoate hârtie', 'arrow-down-to-line', guard(() => printer.connected ? printer.send(feedPackets(80, s.feedMode), link(s)) : printer.connect().then(() => printer.send(feedPackets(80, s.feedMode), link(s))))), btn('Salvează materialul', 'save', guard(async () => { let name = ''; if (await dialog('Material nou', [text('Nume (ex. autocolant lucios)', '', v => { name = v; }), note('Păstrează căldura, viteza și spațierile de acum.')], [{ label: 'Salvează', icon: 'check', cls: 'primary', value: 'ok' }]) === 'ok' && name.trim()) { const k = 'u' + newId(); S.profiles[k] = { ...S.profiles[S.print.profile], label: name.trim() }; setPrint({ profile: k }); show(); } }))),
+    S.print.profile in PROFILES ? btn('Revino la valorile inițiale', 'undo-2', () => { setPrint({ ...PROFILES[S.print.profile] }); show(); }, 'quiet wide') : btn('Șterge materialul acesta', 'trash', () => { const k = S.print.profile; S.print.profile = 'paper'; delete S.profiles[k]; setPrint({}); show(); }, 'quiet wide'),
+    h('section', { class: 'group', id: 'series' }, h('h3', {}, 'Serie și date'), S.doc.data ? [note(`Tabel încărcat: ${S.doc.data.rows.length} rânduri, coloane ${S.doc.data.cols.map(c => `{${c}}`).join(', ')}. Se tipărește câte o bucată pentru fiecare rând.`), btn('Scoate tabelul', 'x', () => { change(d => { d.data = null; }); show(); }, 'wide')] : [note('Pune {nr} într-un text sau cod și fiecare bucată primește numărul ei.'), h('div', { class: 'minis' }, [['start', 'De la'], ['step', 'Pas'], ['count', 'Bucăți'], ['pad', 'Nr. cifre']].map(([k, l]) => h('label', { class: 'mini' }, h('span', {}, l), h('input', { type: 'number', value: String(ser[k]), inputmode: 'numeric', onchange: e => { const v = Math.round(+e.target.value) || 0; setSer(k)(k === 'count' ? Math.max(1, Math.min(500, v)) : k === 'pad' ? Math.max(0, Math.min(12, v)) : v); show(); } }))))], btn('Încarcă tabel CSV', 'table-2', guard(async () => { const [f] = await pickFile('.csv,text/csv'); if (f) { await loadCSV(await f.text()); show(); } }), 'wide'),
+      n > 1 ? h('div', { class: 'minis' }, [['Prima', () => from, v => { from = v; }], ['Ultima', () => to, v => { to = v; }]].map(([l, g, f]) => h('label', { class: 'mini' }, h('span', {}, l), h('input', { type: 'number', min: '1', max: String(n), value: String(g()), onchange: e => f(Math.max(1, Math.min(n, +e.target.value || 1))) }))), btn('Tipărește intervalul', 'printer', () => doPrint({ from: Math.min(from, to) - 1, to: Math.max(from, to) }))) : null),
+    more('Reglaje avansate', seg('Poziția pe rolă', s.align, { left: 'Stânga', center: 'Centru', right: 'Dreapta' }, set('align')), range('Decalaj lateral', s.offset, -20, 20, .5, set('offset'), 'mm'), toggle('Întoarce cu susul în jos', s.flip, set('flip')), toggle('Oglindit (pentru transfer)', s.mirror, set('mirror')), toggle('Negativ', s.invert, set('invert')),
+      sel('Avansul hârtiei', s.feedMode, { lines: 'Prin linii goale (recomandat la MX05)', cmd: 'Prin comanda de avans' }, set('feedMode')), sel('Modul capului', String(s.mode), { 1: 'Text (implicit)', 0: 'Imagine' }, set('mode')), sel('Nivel de calitate', String(s.quality), { 49: '1', 50: '2 (implicit)', 51: '3', 52: '4', 53: '5' }, set('quality')), toggle('Trimite comprimat (doar dacă imprimanta știe)', s.compress, set('compress')), range('Octeți pe pachet', s.chunk, 20, 500, 10, v => v >= 20 && set('chunk')(Math.round(v))), range('Pauză între pachete', s.delay, 0, 100, 1, set('delay'), 'ms'),
+      row(btn('Alt dispozitiv', 'bluetooth-searching', guard(() => printer.connect({ all: true, pick: true }))), btn('Deconectează', 'bluetooth-off', () => printer.disconnect())), h('details', { class: 'more' }, h('summary', {}, 'Consolă'), h('pre', { id: 'log' }, printer.log.join('\n')), h('form', { class: 'row', onsubmit: guard(async e => { e.preventDefault(); const v = e.target.elements.raw.value.trim().split(/[\s,]+/).map(x => parseInt(x, 16)); if (!v.length || v.some(x => !(x >= 0 && x < 256))) throw new Error('Scrie octeți în hexazecimal, de exemplu: a3 00'); await printer.send([frame(v[0], v.slice(1))]); }) }, h('input', { name: 'raw', 'aria-label': 'Comandă în hexazecimal', placeholder: 'comandă date… (ex. a3 00)', autocomplete: 'off' }), h('button', { class: 'btn' }, 'Trimite')))),
+  ];
+}
+function status() {
+  const st = printer.state, pct = Math.round(progress * 100), ring = $('ring'), lab = { off: 'Conectează', connecting: 'Se conectează…', ready: printer.alerts[0] || 'Conectată', printing: printer.paused ? 'Așteaptă…' : pct + '%' }[st];
+  ring.dataset.state = st === 'ready' && printer.alerts.length ? 'alert' : st; ring.style.setProperty('--p', pct); $('ringlab').textContent = lab; ring.title = printer.connected ? printer.name : 'Conectează imprimanta';
+  const go = $('print'); go.lastChild.textContent = st === 'printing' ? 'Oprește' : 'Tipărește'; go.classList.toggle('stop', st === 'printing'); go.disabled = st === 'connecting';
+  const ps = $('pstat'); if (ps) ps.replaceChildren(!Printer.supported() ? note('Browserul acesta nu poate vorbi cu imprimanta. Deschide pagina în Chrome pe Android sau pe calculator. Pe iPhone merge în aplicația Bluefy. Poți totuși să creezi și să exporți.', 'bad') : st === 'off' ? h('div', { class: 'connect' }, h('p', {}, 'Pornește imprimanta și închide Fun Print, altfel rămâne ocupată de cealaltă aplicație.'), btn('Conectează imprimanta', 'bluetooth', guard(() => printer.connect()), 'primary')) : h('div', { class: 'connected' }, h('strong', {}, printer.name), h('span', {}, printer.alerts.join(', ') || (st === 'printing' ? `Se trimite, ${pct}%` : st === 'connecting' ? 'Se conectează…' : 'Gata de tipărire'), printer.info && ` · ${printer.info}`)));
+}
+printer.addEventListener('change', status); printer.addEventListener('log', () => { const l = $('log'); if (l) { l.textContent = printer.log.join('\n'); l.scrollTop = l.scrollHeight; } });
+
+// ---------- Proiecte ----------
+const projects = guard(async () => {
+  await saveNow(); const list = h('div', { class: 'projects' }), fill = async () => { const ds = (await store.all('docs')).sort((a, b) => b.updated - a.updated); list.replaceChildren(...ds.map(d => { const th = h('div', { class: 'th' }); thumb(th, d); return h('div', { class: 'proj' + (d.id === S.doc.id ? ' on' : '') }, h('button', { type: 'button', onclick: () => { if (d.id !== S.doc.id) open(d); list.closest('dialog').close(); } }, th, h('span', {}, h('strong', {}, d.name || 'Fără titlu'), h('small', {}, new Date(d.updated).toLocaleString('ro-RO', { dateStyle: 'medium', timeStyle: 'short' })))), ibtn('Dublează', 'copy', async () => { await store.put('docs', { ...d, id: newId(), name: d.name + ' (copie)', updated: Date.now() }); fill(); }), ibtn('Șterge', 'trash', async () => { if (await dialog('Ștergi proiectul?', note(`„${d.name}” se șterge definitiv din acest browser.`), [{ label: 'Șterge', icon: 'trash', cls: 'danger', value: 'ok' }]) !== 'ok') return; await store.del('docs', d.id); if (d.id === S.doc.id) open(newDoc()); fill(); })); })); if (!ds.length) list.replaceChildren(note('Proiectele se salvează singure aici, în acest browser.')); }; fill();
+  await dialog('Proiecte', list, [{ label: 'Foaie nouă', icon: 'plus', cls: 'primary', run: () => { open(newDoc()); go('add'); } }]);
+});
+
+// ---------- Navigare ----------
+const TABS = { add: ['Elemente', 'plus', panelAdd], tpl: ['Șabloane', 'layout-template', panelTpl], gen: ['Generatoare', 'wand-sparkles', panelGen], conv: ['Convertoare', 'file-input', panelConv], page: ['Pagină', 'settings-2', panelPage], print: ['Tipărire', 'printer', panelPrint] };
+const wide = () => matchMedia('(min-width:1000px)').matches, collapse = v => document.body.classList.toggle('closed', !v);
+$('tabs').append(...Object.entries(TABS).map(([k, [l, i]]) => h('button', { type: 'button', 'data-tab': k, onclick: () => { const same = k === tab && !document.body.classList.contains('closed') && !document.body.classList.contains('editing'); if (S.sel && !wide()) select(null); if (same && !wide()) collapse(false); else go(k); } }, icon(i, 22), h('span', {}, l))));
+function go(k) { tab = k; store.pref.set('tab', k); collapse(true); show(); $('panel').scrollTop = 0; }
+function show() { const top = $('panel').scrollTop, open = [...$('panel').querySelectorAll('details')].map(d => d.open); $('panel').replaceChildren(h('div', { class: 'panel' }, h('header', { class: 'phead' }, h('h2', {}, TABS[tab][0])), TABS[tab][2]())); $('panel').querySelectorAll('details').forEach((d, i) => { d.open = !!open[i]; }); $('panel').scrollTop = top; document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-current', String(b.dataset.tab === tab))); status(); }
+let wasSel = null;
+function showProps() { const p = props(), same = wasSel === S.sel, top = $('props').scrollTop, open = same ? [...$('props').querySelectorAll('details')].map(d => d.open) : []; wasSel = S.sel; document.body.classList.toggle('editing', !!p); if (p) { collapse(true); $('props').replaceChildren(p); $('props').querySelectorAll('details').forEach((d, i) => { d.open = !!open[i]; }); $('props').scrollTop = same ? top : 0; } else $('props').replaceChildren(h('div', { class: 'panel idle' }, h('h2', {}, 'Straturi'), layers(), note('Alege un element de pe foaie ca să-i vezi setările.'))); const l = $('layers'); if (l) l.replaceChildren(layers()); }
+on('sel', showProps); on('open', () => { $('docname').textContent = S.doc.name; show(); if (['page', 'print'].includes(tab) === false && tab === 'add') show(); });
+on('doc', () => { $('undo').disabled = !S.undo.length; $('redo').disabled = !S.redo.length; const l = $('layers'); if (l && l.childElementCount && layers.n !== S.doc.els.length) { layers.n = S.doc.els.length; l.replaceChildren(layers()); } });
+on('drawn', () => { const n = seriesCount(S.doc); $('pager').hidden = n < 2; $('pagerlab').textContent = `${S.idx + 1} / ${n}`; const ci = $('codeinfo'), el = selected(); if (ci && el) { const c = codeInfo(stage.last.items.find(i => i.el.id === el.id)); ci.replaceChildren(c); } });
+on('edit', () => setTimeout(() => { const t = document.querySelector('#props [data-main]'); if (t) { t.focus({ preventScroll: true }); t.select(); } }, 60)); on('savefail', () => toast('Nu am putut salva automat. Exportă proiectul ca fișier din Pagină.', 'bad'));
+
+for (const [id, ic, f] of [['undo', 'undo-2', undo], ['redo', 'redo-2', redo], ['zin', 'zoom-in', () => stage.zoom(1.25)], ['zout', 'zoom-out', () => stage.zoom(.8)], ['zfit', 'maximize', () => stage.zoom(0)], ['prev', 'chevron-left', () => { S.idx = Math.max(0, S.idx - 1); stage.draw(); }], ['next', 'chevron-right', () => { S.idx = Math.min(seriesCount(S.doc) - 1, S.idx + 1); stage.draw(); }]]) { $(id).append(icon(ic)); $(id).onclick = f; }
+$('proj').prepend(icon('folder-open', 19)); $('proj').onclick = projects; $('print').prepend(icon('printer', 19)); $('print').onclick = () => printer.state === 'printing' ? printer.cancel() : doPrint();
+$('ring').onclick = guard(async () => { if (printer.state === 'off') await printer.connect(); else { if (!wide()) select(null); go('print'); } });
+
+addEventListener('keydown', e => {
+  if (document.querySelector('dialog[open]')) return; const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && document.activeElement.type !== 'range', c = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+  if (c && k === 'p') { e.preventDefault(); return void doPrint(); } if (typing) { if (e.key === 'Escape') document.activeElement.blur(); return; }
+  if (c && k === 'z') { e.preventDefault(); return e.shiftKey ? redo() : undo(); } if (c && k === 'y') { e.preventDefault(); return redo(); } if (c && k === 'd') { e.preventDefault(); return duplicate(); } const el = selected(); if (!el) return;
+  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeSel(); } else if (e.key === 'Escape') select(null); else if (e.key.startsWith('Arrow') && document.activeElement?.type !== 'range') { e.preventDefault(); const s = e.shiftKey ? 8 : 1; patch({ x: el.x + ({ ArrowLeft: -s, ArrowRight: s }[e.key] || 0), y: el.y + ({ ArrowUp: -s, ArrowDown: s }[e.key] || 0) }, 'nudge' + el.id); }
+});
+addEventListener('paste', guard(async e => { if (/INPUT|TEXTAREA/.test(document.activeElement?.tagName)) return; const f = [...e.clipboardData.files]; if (f.length) for (const x of f) await importAny(x); else { const t = e.clipboardData.getData('text'); if (t.trim()) add('text', { text: t, size: 30, bold: false, align: 'left' }); } }));
+addEventListener('dragover', e => { e.preventDefault(); }); addEventListener('drop', guard(async e => { e.preventDefault(); for (const f of [...e.dataTransfer.files]) await importAny(f); }));
+addEventListener('pagehide', saveNow); document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
+
+// ---------- Pornire ----------
+await conv.loadFonts(); let doc = null; try { const id = store.pref.get('last', null); doc = id && await store.get('docs', id); } catch {}
+if (!doc) { const t = TEMPLATES.find(t => t.name === 'Etichetă simplă'); doc = newDoc('Prima etichetă', t.page, [make('frame', { style: 'cat', stroke: 5 }), make('text', { text: 'Miau, MX05!', x: 28, y: 66, w: 328, h: 64, font: 'Bungee', bold: false, fit: true, autoH: false }), make('text', { text: '{data}', x: 32, y: 146, w: 320, size: 26, bold: false })]); }
+open(doc); showProps(); $('undo').disabled = $('redo').disabled = true; if (!wide() && !store.pref.get('seen', 0)) store.pref.set('seen', 1);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if (new URLSearchParams(location.search).has('primit')) { history.replaceState(null, '', './'); for (const x of await store.all('inbox').catch(() => [])) { await store.del('inbox', x.id); if (x.file) await guard(importAny)(x.file); else if (x.text) add('text', { text: x.text, size: 30, bold: false, align: 'left' }); } }
+globalThis.__app = { S, printer, stage };

@@ -16,10 +16,10 @@ Web Bluetooth cere **HTTPS** sau `localhost` și un browser **Chrome ori Edge** 
 
 | Secțiune | Conținut |
 |---|---|
-| **Elemente** | text (21 de fonturi cu diacritice, contur, umbră, negativ, arc, potrivire automată, 15 stiluri gata făcute); 18 elemente inteligente (date pe rânduri, liste, pași, casete de atenționare, ștampile, grafice, semnături, câmpuri de completat, cod, taste, ceas…); 20 de ansambluri; 49 de forme, 24 de linii, 29 de chenare, 602 pictograme; tabele, imagini, desen liber, straturi |
+| **Elemente** | text (21 de fonturi cu diacritice, contur, umbră, negativ, arc, potrivire automată, 15 stiluri gata făcute); 23 de elemente inteligente (date pe rânduri, liste, pași, casete de atenționare, ștampile, grafice, semnături, câmpuri de completat, cod, taste, ceas…); 26 de ansambluri; 49 de forme, 24 de linii, 29 de chenare, 636 de pictograme (inclusiv martori de bord și piese auto); tabele, imagini, desen liber, straturi |
 | **Coduri** | QR (3 aspecte), Micro QR, Data Matrix, Aztec, PDF417, EAN-13/8, UPC-A, Code 128/39, ITF-14, Codabar, markere AR (ArUco original, 0–1023) |
-| **Șabloane** | 158 gata făcute, în 15 categorii (casă, bucătărie, programator, server și rețea, manager, întâlniri, birou, magazin, copii…), plus ale tale; cu căutare |
-| **Generatoare** | 50, pe categorii: fișe de comenzi (Git, Vim, Docker, SQL, regex…), parole, tichete, etichete de porturi, SWOT, Eisenhower, Gantt, RACI, OKR, agendă, pontaj, deviz, meniu, buget, treburi, tratamente, itinerar, 18 liste gata făcute, matematică, sudoku etc.; plus QR pentru Wi-Fi, contact, WhatsApp, eveniment |
+| **Șabloane** | 194 gata făcute, în 16 categorii (casă, bucătărie, mașină, programator, server și rețea, manager, întâlniri, birou, magazin, copii…), plus ale tale; cu căutare |
+| **Generatoare** | 69, pe categorii: fișe de comenzi (Git, Vim, Docker, SQL, regex…), parole, tichete, etichete de porturi, SWOT, Eisenhower, Gantt, RACI, OKR, agendă, pontaj, deviz, meniu, buget, treburi, tratamente, itinerar, 18 liste gata făcute, matematică, sudoku etc.; plus QR pentru Wi-Fi, contact, WhatsApp, eveniment |
 | **Convertoare** | PDF clar (vezi mai jos), text/Markdown, CSV, imagini, fonturi proprii, salvare ca PDF, Morse, Braille, binar și altele |
 | **Pagină** | rolă continuă, etichete fixe, rotunde, banner culcat, poster pe mai multe fâșii, mai multe foi diferite în același proiect |
 | **Tipărire** | materiale (hârtie, autocolant, fotografie, proprii), căldură, viteză, copii, serii, linii de tăiere, test de căldură, consolă |
@@ -34,6 +34,10 @@ Web Bluetooth cere **HTTPS** sau `localhost` și un browser **Chrome ori Edge** 
 
 Se pot alege paginile, o zonă din pagină, rotirea și grosimea literelor. PDF-urile cu parolă merg și ele. Totul se prelucrează în browser; fișierul nu pleacă nicăieri.
 
+### Mașină
+
+Categoria *Mașină* există la Elemente, Șabloane și Generatoare: etichetă de schimb de ulei (calculează următorul), termene RCA/ITP/rovinietă, plan de revizii, fișă de service, consum real din alimentări, cost drum împărțit la persoane, cost pe an, încărcare electrică, etichete și decodor de anvelope, siguranțe, martori de bord, coduri OBD-II, pornire cu cabluri, disc de parcare, foaie de parcurs, fișă de accident, predare-primire cu schița loviturilor. Intervalele și sumele inițiale sunt exemple; pentru mașina ta contează manualul ei.
+
 ### Câmpuri automate
 
 Merg în orice text sau cod: `{data}`, `{data+30}` (zile), `{data+6l}` (luni), `{data+1a}` (ani), `{data+30:LL.AAAA}` (format), `{ora}`, `{zi}`, `{luna}`, `{an}`, `{nr}` (numărul din serie) și `{Coloană}` din tabelul CSV încărcat.
@@ -47,7 +51,7 @@ Fiecare material își ține minte căldura, viteza și spațierile. La o rolă 
 - `js/protocol.js` cadrele `51 78`, `js/ble.js` conexiunea, controlul fluxului și oprirea
 - `js/raster.js` tramare, rotire, împachetare; `js/elements.js`, `js/codes.js`, `js/generators.js`, `js/gens-*.js` (cu `js/kit.js`) desenul
 - `js/doc.js` compunerea paginii și a lucrării; `js/stage.js`, `js/props.js`, `js/add.js`, `js/main.js` interfața
-- `js/blocks.js`, `js/templates.js`, `js/templates-more.js` ansambluri și șabloane; `js/pdf.js` import și export PDF
-- `tools/vendor.mjs` regenerează fonturile și pictogramele
+- `js/blocks.js`, `js/templates.js`, `js/templates-more.js`, `js/templates-car.js` ansambluri și șabloane; `js/pdf.js` import și export PDF
+- `tools/vendor.mjs` regenerează fonturile și pictogramele (cele auto proprii sunt în `tools/icons-auto.json`)
 
 Nu există pas de compilare. Protocolul urmează implementarea publică (CC0) din [Cat-Printer](https://github.com/NaitLee/Cat-Printer). Biblioteci incluse: [bwip-js](https://github.com/metafloor/bwip-js) (MIT), [PDF.js](https://github.com/mozilla/pdf.js) (Apache 2.0, cu fonturile standard Foxit și Liberation), [Lucide](https://lucide.dev) (ISC), fonturi Google Fonts (OFL, prin Fontsource).

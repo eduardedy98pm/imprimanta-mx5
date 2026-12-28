@@ -128,9 +128,6 @@ export const MORE = [
   R('Călătorii', 'Camping', () => [W('ready', { set: 'camping', fs: 27 })]),
   R('Călătorii', 'Itinerar', () => [W('trip')]),
   P('Călătorii', 'Etichetă de bagaj', land(85), () => [F('tab', { stroke: 5 }), I('luggage', 30, 110, 130), T('Nume Prenume', 180, 100, 470, 48, left), T('07xx xxx xxx\nnume@exemplu.ro', 180, 176, 470, 34, { ...left, ...reg }), T('Dacă găsești bagajul, te rog sună-mă!', 30, 306, 620, 28)]),
-  R('Călătorii', 'Verificare mașină', () => [W('ready', { set: 'masina', fs: 26 })]),
-  R('Călătorii', 'Jurnal combustibil', () => [W('fuel')]),
-  P('Călătorii', 'Parcat: sună-mă', land(80), () => [F('thickthin', { stroke: 6 }), I('car-front', 40, 50, 130), T('Te-am blocat?', 190, 54, 410, 54, left), T('07xx xxx xxx', 40, 200, 560, 72, { ...mono, ls: -3 })]),
   // ---------- copii ----------
   R('Copii', 'Fișă de matematică', () => [T('Matematică', 8, 0, 368, 48, { font: 'Comfortaa' }), W('math', { n: 14 })]),
   P('Copii', 'Tabla înmulțirii', fix(48), () => [G('times', 8, 8, 368, 368, { n: 10 })]),

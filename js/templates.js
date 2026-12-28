@@ -2,6 +2,7 @@
 import { make } from './elements.js';
 import { T, C, I, S, L, F, G, left, reg } from './blocks.js';
 import { MORE } from './templates-more.js';
+import { CAR_TEMPLATES } from './templates-car.js';
 const fix = (len, o) => ({ len, auto: false, ...o });
 
 const BASE = [
@@ -35,4 +36,4 @@ const BASE = [
   { cat: 'Întâlniri', name: 'Ecuson', page: fix(45), els: () => [S('rect', 0, 0, 384, 130, { fill: 'solid', stroke: 0 }), T('SALUT', 8, 8, 368, 64, { font: 'Bungee', bold: false, tone: 0 }), T('mă numesc', 8, 84, 368, 30, { tone: 0 }), T('Numele tău', 8, 180, 368, 84, { font: 'Caveat' }), F('single', { stroke: 6, inset: 0 })] },
   { cat: 'Joacă', name: 'Foaie markere AR', page: { auto: true, margin: 2 }, els: () => [0, 1, 2, 3].flatMap(i => [C('aruco', String(i), 8 + (i % 2) * 188, 8 + (i >> 1) * 224, 180, 180), T('AR ' + i, 8 + (i % 2) * 188, 190 + (i >> 1) * 224, 180, 22)]) },
 ];
-export const TEMPLATES = [...BASE, ...MORE];
+export const TEMPLATES = [...BASE, ...MORE, ...CAR_TEMPLATES];

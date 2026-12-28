@@ -1,7 +1,8 @@
 // Adăugarea elementelor: ajutoare pentru coduri, pictograme, desen, imagini.
 import { S, change, select } from './state.js';
 import { h, icon, btn, ibtn, text, select as sel, toggle, range, dialog, note, toast } from './ui.js';
-import { make, FONTS } from './elements.js';
+import { make, FONTS, sizeOf, autoGen, prepare } from './elements.js';
+import { makeVars } from './vars.js';
 import { ICON_CATS } from './icons-data.js';
 import { dropSpot } from './stage.js';
 import { MM } from './elements.js';
@@ -10,8 +11,16 @@ export function add(type, o = {}, at = null) {
   const el = make(type, o), pw = Math.round((S.doc.page.land ? (S.doc.page.auto ? 368 / MM : S.doc.page.len) : S.doc.page.across) * MM);
   if (el.w > pw - 8) { const k = (pw - 8) / el.w; el.w = Math.round(el.w * k); if (!['text', 'line'].includes(type)) el.h = Math.round(el.h * k); }
   const ph = Math.round((S.doc.page.land ? S.doc.page.across : S.doc.page.auto ? 1e4 : S.doc.page.len) * MM);
-  if (el.h > ph - 8 && type !== 'text' && type !== 'frame') { const k = (ph - 8) / el.h; el.h = Math.round(el.h * k); el.w = Math.round(el.w * k); }
+  if (S.doc.multi) el.only = S.idx;
+  if (autoGen(el)) { if (!S.doc.page.auto && !S.doc.page.land) { if (!S.doc.els.length) change(d => { d.page = { ...d.page, auto: true }; }); else if (sizeOf(el, makeVars(S.doc)).h > ph) toast('E mai lung decât eticheta. Alege „Rolă continuă” în Pagină.'); } }
+  else if (el.h > ph - 8 && type !== 'text' && type !== 'frame') { const k = (ph - 8) / el.h; el.h = Math.round(el.h * k); el.w = Math.round(el.w * k); }
   Object.assign(el, at || (type === 'frame' ? { x: 0, y: 0 } : dropSpot(el))); change(d => { type === 'frame' && el.page ? d.els.unshift(el) : d.els.push(el); }); select(el.id); return el;
+}
+
+/** Adaugă deodată mai multe elemente așezate relativ la (0, 0), pe 368 de puncte lățime. */
+export async function addGroup(els) {
+  await prepare(els); const v = makeVars(S.doc), pw = Math.round((S.doc.page.land ? 48 : S.doc.page.across) * MM), k = Math.min(1, (pw - 16) / 368); let h = 0; for (const e of els) h = Math.max(h, e.y + sizeOf(e, v).h);
+  const at = dropSpot({ w: 368 * k, h: h * k }); for (const e of els) { if (k < 1) { for (const p of ['x', 'y', 'w', 'h', 'size']) if (e[p]) e[p] = Math.round(e[p] * k); } e.x += at.x; e.y += at.y; if (S.doc.multi) e.only = S.idx; } change(d => { d.els.push(...els); }); select(null);
 }
 
 /** Citește o imagine și o micșorează la ce are rost pentru 8 puncte/mm. */
@@ -25,10 +34,10 @@ export async function readImage(file, max = 1600) {
 }
 export async function addImage(file, over = {}) { try { const r = await readImage(file); return add('image', { src: r.src, w: 368, h: Math.round(368 * r.h / r.w), ...over }); } catch (e) { toast(e.message, 'bad'); } }
 
-export function iconPicker(cb) {
+export function iconPicker(cb, start = '') {
   const grid = h('div', { class: 'iconscroll' }), norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const fill = q => { q = norm(q.trim()); const out = []; for (const [c, list] of Object.entries(ICON_CATS)) { const m = list.filter(([k, t]) => !q || k.includes(q) || t.includes(q) || norm(c).includes(q)); if (m.length) out.push(h('h3', {}, c), h('div', { class: 'icongrid' }, m.map(([k, t]) => h('button', { type: 'button', title: t, 'aria-label': t, onclick: () => { cb(k); grid.closest('dialog').close(); } }, icon(k, 28, 1.7))))); } grid.replaceChildren(...(out.length ? out : [note('Nicio pictogramă pentru căutarea asta. Încearcă „casă”, „mâncare”, „atenție”.')])); };
-  fill(''); return dialog('Pictograme', [h('input', { type: 'search', placeholder: 'Caută: cafea, cheie, atenție…', 'aria-label': 'Caută pictograme', oninput: e => fill(e.target.value) }), grid]);
+  fill(start); return dialog('Pictograme', [h('input', { type: 'search', value: start, placeholder: 'Caută: cafea, cheie, atenție…', 'aria-label': 'Caută pictograme', oninput: e => fill(e.target.value) }), grid]);
 }
 
 // ---------- asistent pentru coduri QR ----------

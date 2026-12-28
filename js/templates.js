@@ -1,15 +1,10 @@
 // Șabloane gata făcute. Coordonate în puncte: 384 puncte = 48 mm.
 import { make } from './elements.js';
-const T = (text, x, y, w, size, o = {}) => make('text', { text, x, y, w, size, ...o });
-const C = (kind, text, x, y, w, h, o = {}) => make('code', { kind, text, x, y, w, h, ...o });
-const I = (icon, x, y, s, o = {}) => make('icon', { icon, x, y, w: s, h: s, ...o });
-const S = (shape, x, y, w, h, o = {}) => make('shape', { shape, x, y, w, h, ...o });
-const L = (y, o = {}) => make('line', { x: 8, y, w: 368, h: 16, ...o });
-const F = (style, o = {}) => make('frame', { style, ...o });
-const G = (gen, x, y, w, h, params) => make('gen', { gen, x, y, w, h, params });
-const fix = (len, o) => ({ len, auto: false, ...o }), left = { align: 'left' }, reg = { bold: false };
+import { T, C, I, S, L, F, G, left, reg } from './blocks.js';
+import { MORE } from './templates-more.js';
+const fix = (len, o) => ({ len, auto: false, ...o });
 
-export const TEMPLATES = [
+const BASE = [
   { cat: 'Etichete', name: 'Etichetă simplă', page: fix(25), els: () => [F('round'), T('Etichetă', 24, 60, 336, 72)] },
   { cat: 'Etichete', name: 'Adresă', page: fix(32), els: () => [I('mail', 12, 16, 48), T('DESTINATAR', 72, 22, 300, 22, { ...left, ls: 2 }), L(66, { stroke: 3 }), T('Nume Prenume', 12, 90, 360, 40, left), T('Str. Exemplu nr. 1, ap. 2\n010101 București', 12, 146, 360, 27, { ...left, ...reg })] },
   { cat: 'Etichete', name: 'Fragil', page: fix(80, { land: true }), els: () => [F('hazard', { stroke: 6 }), I('wine', 50, 82, 220), T('FRAGIL', 270, 74, 330, 118, { font: 'Anton', bold: false }), T('Manevrați cu grijă', 280, 232, 330, 34)] },
@@ -23,8 +18,8 @@ export const TEMPLATES = [
   { cat: 'Organizare', name: 'Cutie depozitare', page: fix(48), els: () => [F('round', { stroke: 6 }), T('CUTIA {nr}', 28, 30, 328, 68, { font: 'Anton', bold: false }), L(120, { x: 28, w: 328, stroke: 4 }), T('Decorațiuni de iarnă\nInstalații luminoase\nGloburi', 32, 150, 320, 30, left), T('Raft: B2', 32, 306, 180, 30, left), I('package', 270, 274, 80)], series: { start: 1, step: 1, count: 1, pad: 0 } },
   { cat: 'Organizare', name: 'De făcut azi', page: { auto: true }, els: () => [T('{zi}, {data}', 8, 8, 368, 28, { ...left, ...reg }), G('checklist', 8, 52, 368, 420, { title: 'De făcut', items: '', blanks: 7, box: 'square', rule: true })] },
   { cat: 'Organizare', name: 'Listă cumpărături', page: { auto: true }, els: () => [I('shopping-cart', 8, 8, 64), T('Cumpărături', 84, 14, 290, 46, left), L(80, { style: 'dash', stroke: 3 }), G('checklist', 8, 108, 368, 400, { title: '', items: 'Pâine\nLapte\nOuă\nMere\nCafea', blanks: 3, box: 'circle', rule: true })] },
-  { cat: 'Organizare', name: 'Medicamente', page: { auto: true }, els: () => [I('pill', 8, 8, 60), T('Tratament', 80, 14, 296, 44, left), make('table', { x: 8, y: 84, w: 368, size: 21, pad: 5, text: 'Medicament | Dim. | Prânz | Seara\n | ☐ | ☐ | ☐\n | ☐ | ☐ | ☐\n | ☐ | ☐ | ☐', cols: '40 18 20 22', align: 'center' })] },
-  { cat: 'Organizare', name: 'Caiet de școală', page: fix(35), els: () => [F('double', { stroke: 4 }), T('Nume', 32, 30, 100, 22, { ...left, ...reg }), T('Numele elevului', 32, 58, 320, 38, left), T('Materia', 32, 118, 200, 22, { ...left, ...reg }), T('Matematică', 32, 146, 220, 38, left), T('Clasa a V-a', 32, 208, 220, 28, left), I('graduation-cap', 260, 150, 96)] },
+  { cat: 'Sănătate', name: 'Medicamente', page: { auto: true }, els: () => [I('pill', 8, 8, 60), T('Tratament', 80, 14, 296, 44, left), make('table', { x: 8, y: 84, w: 368, size: 21, pad: 5, text: 'Medicament | Dim. | Prânz | Seara\n | ☐ | ☐ | ☐\n | ☐ | ☐ | ☐\n | ☐ | ☐ | ☐', cols: '40 18 20 22', align: 'center' })] },
+  { cat: 'Copii', name: 'Caiet de școală', page: fix(35), els: () => [F('double', { stroke: 4 }), T('Nume', 32, 30, 100, 22, { ...left, ...reg }), T('Numele elevului', 32, 58, 320, 38, left), T('Materia', 32, 118, 200, 22, { ...left, ...reg }), T('Matematică', 32, 146, 220, 38, left), T('Clasa a V-a', 32, 208, 220, 28, left), I('graduation-cap', 260, 150, 96)] },
   { cat: 'Acasă', name: 'Wi-Fi pentru musafiri', page: { auto: true }, els: () => [I('wifi', 144, 4, 96), T('Wi-Fi', 8, 96, 368, 64, { font: 'Anton', bold: false }), C('qrcode', 'WIFI:T:WPA;S:NumeRetea;P:parola123;;', 52, 178, 280, 280, { style: 'soft' }), T('Rețea: NumeRetea\nParolă: parola123', 8, 472, 368, 30)] },
   { cat: 'Acasă', name: 'Plantă', page: fix(60, { land: true }), els: () => [I('sprout', 14, 90, 170), T('Roșii cherry', 190, 60, 280, 66, { ...left, font: 'Caveat' }), T('Semănat: {data}\nRăsărire: {data+10}', 192, 210, 280, 26, { ...left, ...reg }), make('line', { x: 190, y: 184, w: 270, h: 16, style: 'dot', stroke: 5 })] },
   { cat: 'Acasă', name: 'Nu deranja', page: fix(70, { land: true }), els: () => [F('cat', { stroke: 8 }), T('Șșș…', 40, 110, 480, 104, { font: 'Bungee', bold: false }), T('se doarme aici', 40, 246, 480, 48, { font: 'Comfortaa' })] },
@@ -32,11 +27,12 @@ export const TEMPLATES = [
   { cat: 'Magazin', name: 'Reducere', page: fix(48), els: () => [S('burst', 8, 8, 368, 368, { fill: 'solid', stroke: 0 }), T('−30%', 50, 118, 284, 110, { font: 'Anton', bold: false, tone: 0 }), T('REDUCERE', 80, 246, 224, 36, { tone: 0 })] },
   { cat: 'Magazin', name: 'Mulțumim pentru comandă', page: fix(48), els: () => [F('scallop', { stroke: 4, inset: 1.5 }), I('heart', 152, 50, 80, { solid: true }), T('Mulțumim!', 32, 142, 320, 60, { font: 'Pacifico', bold: false }), T('pentru comanda ta', 50, 262, 284, 28)] },
   { cat: 'Magazin', name: 'Bon', page: { auto: true }, els: () => [G('receipt', 8, 8, 368, 440, {})] },
-  { cat: 'Magazin', name: 'Carte de vizită', page: fix(85, { land: true }), els: () => [T('Nume Prenume', 28, 62, 424, 50, left), T('Meserie sau firmă', 28, 136, 420, 30, { ...left, ...reg }), make('line', { x: 28, y: 186, w: 400, h: 12, stroke: 4 }), T('07xx xxx xxx\nnume@exemplu.ro', 28, 216, 420, 32, left), C('qrcode', 'BEGIN:VCARD\nVERSION:3.0\nN:Prenume;Nume\nEMAIL:nume@exemplu.ro\nEND:VCARD', 452, 78, 216, 216)] },
+  { cat: 'Birou', name: 'Carte de vizită', page: fix(85, { land: true }), els: () => [T('Nume Prenume', 28, 62, 424, 50, left), T('Meserie sau firmă', 28, 136, 420, 30, { ...left, ...reg }), make('line', { x: 28, y: 186, w: 400, h: 12, stroke: 4 }), T('07xx xxx xxx\nnume@exemplu.ro', 28, 216, 420, 32, left), C('qrcode', 'BEGIN:VCARD\nVERSION:3.0\nN:Prenume;Nume\nEMAIL:nume@exemplu.ro\nEND:VCARD', 452, 78, 216, 216)] },
   { cat: 'Cadouri', name: 'De la / Pentru', page: fix(35), els: () => [F('deco', { stroke: 4 }), I('gift', 40, 60, 88), T('Pentru: ', 146, 58, 210, 34, { ...left, font: 'Caveat' }), T('De la: ', 146, 150, 210, 34, { ...left, font: 'Caveat' }), make('line', { x: 146, y: 104, w: 200, h: 10, style: 'dot', stroke: 3 }), make('line', { x: 146, y: 196, w: 200, h: 10, style: 'dot', stroke: 3 })] },
   { cat: 'Cadouri', name: 'La mulți ani (banner)', page: { auto: true, land: true, margin: 3 }, els: () => [I('party-popper', 20, 90, 200), T('La mulți ani!', 240, 40, 1300, 216, { font: 'Lobster', bold: false }), I('cake', 1560, 90, 200)] },
   { cat: 'Cadouri', name: 'Citat', page: { auto: true }, els: () => [T('„', 8, 0, 100, 140, { ...left, font: 'Playfair Display', lh: .8 }), T('Scrie aici un gând care merită lipit pe frigider.', 20, 112, 344, 46, { font: 'Playfair Display', italic: true }), make('line', { x: 112, y: 356, w: 160, h: 24, style: 'hearts' })] },
   { cat: 'Joacă', name: 'Bilet în serie', page: fix(60, { land: true }), series: { start: 1, step: 1, count: 10, pad: 3 }, els: () => [F('ticket', { stroke: 5 }), T('BILET', 40, 66, 290, 120, { font: 'Anton', bold: false }), T('Tombola de vineri', 40, 230, 290, 32), make('line', { x: 172, y: 184, w: 340, h: 16, rot: 90, style: 'dash', stroke: 4 }), T('{nr}', 352, 150, 104, 60, { font: 'JetBrains Mono', ls: -3 })] },
-  { cat: 'Joacă', name: 'Ecuson', page: fix(45), els: () => [S('rect', 0, 0, 384, 130, { fill: 'solid', stroke: 0 }), T('SALUT', 8, 8, 368, 64, { font: 'Bungee', bold: false, tone: 0 }), T('mă numesc', 8, 84, 368, 30, { tone: 0 }), T('Numele tău', 8, 180, 368, 84, { font: 'Caveat' }), F('single', { stroke: 6, inset: 0 })] },
+  { cat: 'Întâlniri', name: 'Ecuson', page: fix(45), els: () => [S('rect', 0, 0, 384, 130, { fill: 'solid', stroke: 0 }), T('SALUT', 8, 8, 368, 64, { font: 'Bungee', bold: false, tone: 0 }), T('mă numesc', 8, 84, 368, 30, { tone: 0 }), T('Numele tău', 8, 180, 368, 84, { font: 'Caveat' }), F('single', { stroke: 6, inset: 0 })] },
   { cat: 'Joacă', name: 'Foaie markere AR', page: { auto: true, margin: 2 }, els: () => [0, 1, 2, 3].flatMap(i => [C('aruco', String(i), 8 + (i % 2) * 188, 8 + (i >> 1) * 224, 180, 180), T('AR ' + i, 8 + (i % 2) * 188, 190 + (i >> 1) * 224, 180, 22)]) },
 ];
+export const TEMPLATES = [...BASE, ...MORE];

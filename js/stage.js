@@ -2,7 +2,7 @@
 import { S, on, emit, change, select, selected, patch } from './state.js';
 import { renderDoc, pageDots, seriesCount } from './doc.js';
 import { makeVars } from './vars.js';
-import { boundsOf, keepsRatio, titleOf, MM } from './elements.js';
+import { boundsOf, keepsRatio, titleOf, autoGen, MM } from './elements.js';
 import { h } from './ui.js';
 
 const stage = document.getElementById('stage'), paper = h('div', { class: 'paper' }), layer = h('div', { class: 'boxes' }), over = h('div', { class: 'over', hidden: true }), gx = h('i', { class: 'gx' }), gy = h('i', { class: 'gy' }), dims = document.getElementById('dims'), tip = h('div', { class: 'empty' });
@@ -29,7 +29,7 @@ const fmt = v => (v / MM).toFixed(1).replace(/\.0$/, '').replace('.', ',');
 const place = (d, b) => { d.style.cssText = `left:${b.x * z}px;top:${b.y * z}px;width:${b.w * z}px;height:${b.h * z}px;transform:rotate(${b.rot}deg)`; };
 function placeOver() {
   const it = last?.items.find(i => i.el.id === S.sel); over.hidden = !it; if (!it) return; place(over, it.box); const pg = it.el.type === 'frame' && it.el.page;
-  over.classList.toggle('fixed', !!(pg || it.el.locked)); over.classList.toggle('auto', (it.el.type === 'text' && it.el.autoH && !it.el.fit && !it.el.arc) || it.el.type === 'table'); over.classList.toggle('tiny', Math.min(it.box.w, it.box.h) * z < 34);
+  over.classList.toggle('fixed', !!(pg || it.el.locked)); over.classList.toggle('auto', (it.el.type === 'text' && it.el.autoH && !it.el.fit && !it.el.arc) || it.el.type === 'table' || autoGen(it.el)); over.classList.toggle('tiny', Math.min(it.box.w, it.box.h) * z < 34);
 }
 export function zoom(k) { userZoom = k === 0 ? 1 : Math.max(.3, Math.min(5, userZoom * k)); layout(); }
 
@@ -49,7 +49,7 @@ function start(e, hd) {
     if (hd === 'rot') { const cx = rc.left + (o.x + o.w / 2) * z, cy = rc.top + (o.y + o.h / 2) * z; let d = Math.round(Math.atan2(ev.clientY - cy, ev.clientX - cx) * 180 / Math.PI + 90); const q = Math.round(d / 45) * 45; if (Math.abs(d - q) < 5) d = q; const hh = o.h - el.h; patch({ rot: ((d % 360) + 360) % 360, ...(hh ? { h: o.h } : {}) }, key); return; }
     const u = dx * Math.cos(a) + dy * Math.sin(a), v = -dx * Math.sin(a) + dy * Math.cos(a), sX = hd.includes('w') ? -1 : 1, sY = hd.includes('n') ? -1 : 1;
     let w = hd === 's' ? o.w : Math.max(8, o.w + u * sX), H = hd === 'e' ? o.h : Math.max(4, o.h + v * sY); const corner = hd.length === 2, out = {};
-    if (corner && (keepsRatio(el) || el.type === 'text' && !el.fit || el.type === 'table')) { const k = Math.max(.05, (w / o.w + H / o.h) / 2); w = o.w * k; H = o.h * k; if (el.type === 'text' || el.type === 'table') { out.size = Math.max(6, Math.round(o.size * k)); if (el.pad) out.pad = Math.round(o.pad * k); } }
+    if (corner && (keepsRatio(el) || el.type === 'text' && !el.fit || el.type === 'table' || autoGen(el))) { const k = Math.max(.05, (w / o.w + H / o.h) / 2); w = o.w * k; H = o.h * k; if (el.type === 'text' || el.type === 'table') { out.size = Math.max(6, Math.round(o.size * k)); if (el.pad) out.pad = Math.round(o.pad * k); } else if (autoGen(el) && o.params.fs) out.params = { ...o.params, fs: Math.max(10, Math.round(o.params.fs * k)) }; }
     w = Math.round(w); H = Math.round(H); const ox = (w - o.w) / 2 * sX, oy = (H - o.h) / 2 * sY, cx = o.x + o.w / 2 + ox * Math.cos(a) - oy * Math.sin(a), cy = o.y + o.h / 2 + ox * Math.sin(a) + oy * Math.cos(a);
     patch({ ...out, w, h: H, x: Math.round(cx - w / 2), y: Math.round(cy - H / 2) }, key);
   };

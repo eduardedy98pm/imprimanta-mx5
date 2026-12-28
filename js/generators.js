@@ -1,14 +1,11 @@
 // Generatoare: fiecare are parametri editabili (params) și o funcție de desen draw(c, w, h, p, v).
 import { LUNI, subst } from './vars.js';
-export const rng = seed => { let a = (seed * 2654435761) >>> 0 || 1; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
-const shuffle = (a, r) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-const font = (px, w = 700, f = 'Onest') => `${w} ${px}px "${f}", sans-serif`;
-const center = (c, t, x, y, max) => { c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, x, y, max); };
-const rect = (c, x, y, w, h) => c.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
-const box = (c, x, y, w, h, t = 2) => { rect(c, x, y, w, t); rect(c, x, y + h - t, w, t); rect(c, x, y, t, h); rect(c, x + w - t, y, t, h); };
-const lines = s => String(s).split('\n').map(x => x.trim()).filter(Boolean);
-const num = (label, min, max, step = 1) => ({ label, type: 'range', min, max, step });
-const seed = { label: 'Variantă', type: 'seed' };
+import { rng, shuffle, font, center, rect, box, lines, P } from './kit.js';
+import { WIDGETS } from './gens-widgets.js';
+import { WORK } from './gens-work.js';
+import { HOME } from './gens-home.js';
+export { rng };
+const num = P.range, seed = P.seed;
 
 // --- Sudoku ---
 function solve(g, r, limit = 1) { // numără soluțiile, alegând mereu celula cu cele mai puține variante
@@ -55,9 +52,9 @@ export function wordSearch(words, n, sd) {
   });
 }
 
-export const GENS = {
+const BASE = {
   calendar: {
-    label: 'Calendar lunar', icon: 'calendar', w: 368, h: 330, params: { month: { label: 'Luna', type: 'month' }, title: { label: 'Arată titlul', type: 'toggle' }, wk: { label: 'Marchează weekendul', type: 'toggle' }, today: { label: 'Marchează ziua (0 = niciuna)', type: 'range', min: 0, max: 31, step: 1 } },
+    cat: 'Organizare', label: 'Calendar lunar', icon: 'calendar', w: 368, h: 330, params: { month: { label: 'Luna', type: 'month' }, title: { label: 'Arată titlul', type: 'toggle' }, wk: { label: 'Marchează weekendul', type: 'toggle' }, today: { label: 'Marchează ziua (0 = niciuna)', type: 'range', min: 0, max: 31, step: 1 } },
     def: () => ({ month: '', title: true, wk: true, today: 0 }),
     draw(c, w, h, p, v) {
       const [y, m] = p.month ? p.month.split('-').map(Number) : [v.now.getFullYear(), v.now.getMonth() + 1], first = (new Date(y, m - 1, 1).getDay() + 6) % 7, days = new Date(y, m, 0).getDate(), rows = Math.ceil((first + days) / 7), top = p.title ? h * .16 : 0, cw = w / 7, ch = (h - top) / (rows + 1), fs = Math.min(cw * .5, ch * .68);
@@ -68,7 +65,7 @@ export const GENS = {
     },
   },
   checklist: {
-    label: 'Listă cu bife', icon: 'list-checks', w: 368, h: 330, params: { title: { label: 'Titlu', type: 'text' }, items: { label: 'Câte un rând pentru fiecare', type: 'textarea' }, blanks: num('Rânduri goale', 0, 15), box: { label: 'Bifă', type: 'select', options: { square: 'Pătrat', circle: 'Cerc', none: 'Fără' } }, rule: { label: 'Linie sub rând', type: 'toggle' } },
+    cat: 'Liste', label: 'Listă cu bife', icon: 'list-checks', w: 368, h: 330, params: { title: { label: 'Titlu', type: 'text' }, items: { label: 'Câte un rând pentru fiecare', type: 'textarea' }, blanks: num('Rânduri goale', 0, 15), box: { label: 'Bifă', type: 'select', options: { square: 'Pătrat', circle: 'Cerc', none: 'Fără' } }, rule: { label: 'Linie sub rând', type: 'toggle' } },
     def: () => ({ title: 'De făcut', items: 'Primul lucru\nAl doilea lucru\nAl treilea lucru', blanks: 2, box: 'square', rule: true }),
     draw(c, w, h, p, v) {
       const it = [...lines(subst(p.items, v)), ...Array(+p.blanks).fill('')], t = subst(p.title, v), rh = h / Math.max(1, it.length + (t ? 1.4 : 0)); let y = 0;
@@ -78,7 +75,7 @@ export const GENS = {
     },
   },
   habit: {
-    label: 'Urmărire obiceiuri', icon: 'calendar-check', w: 368, h: 260, params: { title: { label: 'Titlu', type: 'text' }, items: { label: 'Obiceiuri, câte unul pe rând', type: 'textarea' }, days: num('Zile', 5, 31) },
+    cat: 'Organizare', label: 'Urmărire obiceiuri', icon: 'calendar-check', w: 368, h: 260, params: { title: { label: 'Titlu', type: 'text' }, items: { label: 'Obiceiuri, câte unul pe rând', type: 'textarea' }, days: num('Zile', 5, 31) },
     def: () => ({ title: 'Săptămâna mea', items: 'Apă\nMișcare\nCitit\nSomn', days: 7 }),
     draw(c, w, h, p, v) {
       const it = lines(p.items), n = +p.days, t = subst(p.title, v), rh = h / (it.length + 1 + (t ? 1 : 0)), lw = w * (n > 14 ? .22 : .34), cw = (w - lw) / n; let y = 0;
@@ -88,7 +85,7 @@ export const GENS = {
     },
   },
   sudoku: {
-    label: 'Sudoku', icon: 'grid-3x3', w: 368, h: 368, ratio: 1, params: { level: { label: 'Dificultate', type: 'select', options: { usor: 'Ușor', mediu: 'Mediu', greu: 'Greu' } }, solution: { label: 'Arată soluția', type: 'toggle' }, seed },
+    cat: 'Joacă', label: 'Sudoku', icon: 'grid-3x3', w: 368, h: 368, ratio: 1, params: { level: { label: 'Dificultate', type: 'select', options: { usor: 'Ușor', mediu: 'Mediu', greu: 'Greu' } }, solution: { label: 'Arată soluția', type: 'toggle' }, seed },
     def: () => ({ level: 'mediu', solution: false, seed: 1 }),
     draw(c, w, h, p) {
       const s = Math.min(w, h), k = Math.floor((s - 5) / 9), W = k * 9, { puzzle, full } = sudoku(p.seed, p.level), g = p.solution ? full : puzzle;
@@ -97,7 +94,7 @@ export const GENS = {
     },
   },
   maze: {
-    label: 'Labirint', icon: 'route', w: 368, h: 368, params: { cols: num('Coloane', 6, 40), seed }, def: () => ({ cols: 16, seed: 1 }),
+    cat: 'Joacă', label: 'Labirint', icon: 'route', w: 368, h: 368, params: { cols: num('Coloane', 6, 40), seed }, def: () => ({ cols: 16, seed: 1 }),
     draw(c, w, h, p) {
       const n = +p.cols, k = Math.floor((w - 4) / n), m = Math.max(2, Math.floor((h - 4) / k)), { R, D } = maze(n, m, p.seed), t = k > 12 ? 4 : 2;
       rect(c, k, 0, (n - 1) * k + t, t); rect(c, 0, 0, t, m * k + t);
@@ -105,7 +102,7 @@ export const GENS = {
     },
   },
   words: {
-    label: 'Căutare cuvinte', icon: 'text-search', w: 368, h: 470, params: { words: { label: 'Cuvinte, câte unul pe rând', type: 'textarea' }, size: num('Mărimea grilei', 8, 18), seed },
+    cat: 'Joacă', label: 'Căutare cuvinte', icon: 'text-search', w: 368, h: 470, params: { words: { label: 'Cuvinte, câte unul pe rând', type: 'textarea' }, size: num('Mărimea grilei', 8, 18), seed },
     def: () => ({ words: 'PISICĂ\nCÂINE\nVULPE\nURS\nARICI\nBARZĂ', size: 11, seed: 1 }),
     draw(c, w, h, p) {
       const n = +p.size, { grid, placed } = wordSearch(p.words, n, p.seed), k = Math.min(w, h * .8) / n, ox = (w - k * n) / 2; box(c, ox, 0, k * n, k * n, 3);
@@ -114,7 +111,7 @@ export const GENS = {
     },
   },
   bingo: {
-    label: 'Bingo', icon: 'dices', w: 368, h: 440, params: { title: { label: 'Titlu', type: 'text' }, words: { label: 'Texte proprii (min. 24) sau gol pentru numere', type: 'textarea' }, seed },
+    cat: 'Joacă', label: 'Bingo', icon: 'dices', w: 368, h: 440, params: { title: { label: 'Titlu', type: 'text' }, words: { label: 'Texte proprii (min. 24) sau gol pentru numere', type: 'textarea' }, seed },
     def: () => ({ title: 'BINGO', words: '', seed: 1 }),
     draw(c, w, h, p) {
       const r = rng(p.seed), own = lines(p.words), cols = Array.from({ length: 5 }, (_, i) => shuffle(Array.from({ length: 15 }, (_, j) => i * 15 + j + 1), r)), pick = own.length >= 24 ? shuffle(own, r) : null, top = h * .16, cw = (w - 3) / 5, ch = (h - top - 3) / 5; let q = 0;
@@ -124,14 +121,14 @@ export const GENS = {
     },
   },
   ruler: {
-    label: 'Riglă', icon: 'ruler', w: 800, h: 96, wide: 1, params: { unit: { label: 'Unitate', type: 'select', options: { cm: 'Centimetri', in: 'Inci' } } }, def: () => ({ unit: 'cm' }),
+    cat: 'Birou', label: 'Riglă', icon: 'ruler', w: 800, h: 96, wide: 1, params: { unit: { label: 'Unitate', type: 'select', options: { cm: 'Centimetri', in: 'Inci' } } }, def: () => ({ unit: 'cm' }),
     draw(c, w, h, p) { // 203,2 dpi = 8 puncte pe milimetru
       rect(c, 0, 0, w, 2); const u = p.unit === 'cm' ? 80 : 203.2, sub = p.unit === 'cm' ? 10 : 16; c.font = font(h * .28);
       for (let i = 0; i * u / sub <= w - 1; i++) { const x = i * u / sub, big = i % sub === 0, mid = i % (sub / 2) === 0; rect(c, Math.min(x, w - 2), 0, 2, h * (big ? .55 : mid ? .42 : .26)); if (big && i) center(c, i / sub, Math.min(x, w - 12), h * .78); }
     },
   },
   paper: {
-    label: 'Hârtie de notițe', icon: 'grid-2x2', w: 368, h: 480, params: { kind: { label: 'Model', type: 'select', options: { lines: 'Dictando', grid: 'Matematică', dots: 'Puncte', music: 'Portativ', cornell: 'Cornell' } }, step: num('Pas (mm)', 3, 12, .5) }, def: () => ({ kind: 'grid', step: 5 }),
+    cat: 'Birou', label: 'Hârtie de notițe', icon: 'grid-2x2', w: 368, h: 480, params: { kind: { label: 'Model', type: 'select', options: { lines: 'Dictando', grid: 'Matematică', dots: 'Puncte', music: 'Portativ', cornell: 'Cornell' } }, step: num('Pas (mm)', 3, 12, .5) }, def: () => ({ kind: 'grid', step: 5 }),
     draw(c, w, h, p) {
       const s = p.step * 8; if (p.kind === 'music') { for (let y = s; y + s <= h; y += s * 2.2) for (let i = 0; i < 5; i++) rect(c, 0, y + i * s / 4, w, 1); return; }
       if (p.kind === 'dots') { for (let y = s / 2; y < h; y += s) for (let x = s / 2; x < w; x += s) rect(c, x, y, 2, 2); return; }
@@ -141,7 +138,7 @@ export const GENS = {
     },
   },
   receipt: {
-    label: 'Bon', icon: 'banknote', w: 368, h: 420, params: { title: { label: 'Antet', type: 'text' }, items: { label: 'Produs | preț, câte unul pe rând', type: 'textarea' }, cur: { label: 'Monedă', type: 'text' }, footer: { label: 'Subsol', type: 'text' } },
+    cat: 'Joacă', label: 'Bon', icon: 'banknote', w: 368, h: 420, params: { title: { label: 'Antet', type: 'text' }, items: { label: 'Produs | preț, câte unul pe rând', type: 'textarea' }, cur: { label: 'Monedă', type: 'text' }, footer: { label: 'Subsol', type: 'text' } },
     def: () => ({ title: 'Cafeneaua de acasă', items: 'Cafea | 9,50\nPlăcintă cu mere | 14\nZâmbet | 0', cur: 'lei', footer: 'Mulțumim!' }),
     draw(c, w, h, p, v) {
       const it = lines(subst(p.items, v)).map(l => l.split('|').map(s => s.trim())), rh = h / (it.length + 6), M = '"JetBrains Mono"', f = (k, b = 400) => `${b} ${Math.min(rh * k, 44 * k)}px ${M}, monospace`, money = n => n.toFixed(2).replace('.', ','); let y = rh, tot = 0;
@@ -152,3 +149,6 @@ export const GENS = {
     },
   },
 };
+export const GENS = { ...BASE, ...WIDGETS, ...WORK, ...HOME };
+/** Parametrii pentru un element nou: variantă aleatoare și valori generate. */
+export function fresh(gen, over = {}) { const g = GENS[gen], p = { ...g.def(), ...over }; if (g.params.seed && over.seed == null) p.seed = 1 + Math.floor(Math.random() * 99999); for (const [k, x] of Object.entries(g.params)) if (x.type === 'regen' && !p[k]) p[k] = x.make(p); return p; }

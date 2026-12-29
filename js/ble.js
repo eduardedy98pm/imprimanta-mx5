@@ -1,5 +1,5 @@
 // Legătura Web Bluetooth cu imprimanta.
-import { cmd, parseFrames, parseState } from './protocol.js';
+import { cmd, parseFrames, parseState, isWorking } from './protocol.js';
 const uuid = s => `0000${s}-0000-1000-8000-00805f9b34fb`;
 const SERVICES = ['ae30', 'af30', 'ff00', 'ae00'].map(uuid), TX = uuid('ae01'), RX = uuid('ae02');
 const NAMES = ['MX', 'GB0', 'GT01', 'YT01', 'PD01', 'SC03', '_ZZ00', 'X5', 'X6'];
@@ -10,7 +10,7 @@ export class Cancelled extends Error { constructor() { super('Tipărire oprită'
 
 export class Printer extends EventTarget {
   state = 'off';            // off | connecting | ready | printing
-  alerts = []; paused = false; device = null; tx = null; info = ''; log = []; cancelFlag = false;
+  alerts = []; working = false; paused = false; device = null; tx = null; info = ''; log = []; cancelFlag = false;
 
   static supported() { return !!navigator.bluetooth; }
   get name() { return this.device?.name || 'Imprimantă'; }
@@ -50,7 +50,7 @@ export class Printer extends EventTarget {
     const gatt = await this.device.gatt.connect();
     let tx, rx;
     for (const s of await gatt.getPrimaryServices()) for (const c of await s.getCharacteristics()) { if (c.uuid === TX) tx = c; if (c.uuid === RX) rx = c; }
-    if (!tx) throw new Error('Dispozitivul nu are canalul AE01, deci nu pare o imprimantă din familia MX05.');
+    if (!tx) throw new Error('Dispozitivul nu are canalul AE01, deci nu pare o imprimantă din familia MX06.');
     if (rx) { rx.addEventListener('characteristicvaluechanged', this.#onNotify); await rx.startNotifications(); }
     this.tx = tx; this.paused = false; this.chunk = null;
   }
@@ -62,7 +62,7 @@ export class Printer extends EventTarget {
     this.#log('←', hex(bytes));
     for (const f of parseFrames(bytes)) {
       if (f.cmd === 0xae) this.paused = f.data[0] === 0x10;
-      if (f.cmd === 0xa3) this.alerts = parseState(f.data[0]);
+      if (f.cmd === 0xa3 && f.data.length) { this.alerts = parseState(f.data[0]); this.working = isWorking(f.data[0]); this.dispatchEvent(new Event('state')); }
       if (f.cmd === 0xa8) this.info = String.fromCharCode(...f.data).replace(/[^\x20-\x7e]/g, ' ').trim();
     }
     this.#emit();
@@ -108,5 +108,17 @@ export class Printer extends EventTarget {
     } finally { this.busy = false; if (job) this.#set(this.connected ? 'ready' : 'off'); }
   }
   cancel() { this.cancelFlag = true; }
+  /** Întreabă starea și așteaptă răspunsul. false dacă imprimanta nu răspunde la timp. */
+  async status(ms = 900) {
+    let done, timer; const got = new Promise(ok => { done = () => ok(true); timer = setTimeout(() => ok(false), ms); });
+    this.addEventListener('state', done, { once: true });
+    try { await this.send([cmd.state()]); return await got; } finally { clearTimeout(timer); this.removeEventListener('state', done); }
+  }
+  /** După trimitere, așteaptă cât imprimanta spune că lucrează. false dacă nu se știe cum s-a terminat. */
+  async settle(max = 20000) {
+    const end = Date.now() + max;
+    while (this.connected && Date.now() < end) { await sleep(500); if (this.busy) return false; if (!await this.status()) return false; if (!this.working) return true; }
+    return false;
+  }
   query() { return this.send([cmd.state(), cmd.info()]); }
 }

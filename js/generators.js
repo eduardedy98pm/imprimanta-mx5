@@ -5,6 +5,7 @@ import { WIDGETS } from './gens-widgets.js';
 import { WORK } from './gens-work.js';
 import { HOME } from './gens-home.js';
 import { CAR } from './gens-car.js';
+import { EXTRA } from './gens-extra.js';
 export { rng };
 const num = P.range, seed = P.seed;
 
@@ -150,6 +151,6 @@ const BASE = {
     },
   },
 };
-export const GENS = { ...BASE, ...WIDGETS, ...WORK, ...HOME, ...CAR };
+export const GENS = { ...BASE, ...WIDGETS, ...WORK, ...HOME, ...CAR, ...EXTRA };
 /** Parametrii pentru un element nou: variantă aleatoare și valori generate. */
 export function fresh(gen, over = {}) { const g = GENS[gen], p = { ...g.def(), ...over }; if (g.params.seed && over.seed == null) p.seed = 1 + Math.floor(Math.random() * 99999); for (const [k, x] of Object.entries(g.params)) if (x.type === 'regen' && !p[k]) p[k] = x.make(p); return p; }

@@ -148,3 +148,4 @@ dialog:has(.pdfd){width:min(980px,calc(100vw - 24px))}.pdfd{display:grid;gap:18p
 .pdfres{display:flex;flex-direction:column;gap:8px;align-items:center;background:light-dark(#ddd4f0,#1c1729);padding:12px;border-radius:14px;max-height:460px;overflow:auto}.pdfres:empty{display:none}.pdfres canvas{width:100%;max-width:384px;height:auto;flex:none;display:block}.pdfres canvas.land{max-width:none;width:auto;height:192px;align-self:flex-start}
 @media(min-width:800px){.pdfd{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}.pdfsrc canvas{max-height:62dvh}.pdfl{position:sticky;top:0;align-self:start}}
 @media(min-width:1000px){.chips.scroll{flex-wrap:wrap}}
+.notewrap{margin-top:12px;max-height:46vh;overflow:auto}.notewrap .note{margin:0}

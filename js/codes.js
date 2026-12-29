@@ -6,7 +6,7 @@ export const CODES = {
   azteccode: { label: 'Aztec', ex: 'BILET-2045', d2: 1, hint: 'Folosit la bilete de tren și avion.' },
   pdf417: { label: 'PDF417', ex: 'Text mai lung pentru documente', d2: 1, hint: 'Cod lat, pentru documente.' },
   aruco: { label: 'Marker AR', ex: '7', d2: 1, hint: 'Marker ArUco original pentru realitate augmentată: număr de la 0 la 1023.' },
-  code128: { label: 'Code 128', ex: 'MX05-0001', hint: 'Litere, cifre și semne, fără diacritice.' },
+  code128: { label: 'Code 128', ex: 'MX06-0001', hint: 'Litere, cifre și semne, fără diacritice.' },
   ean13: { label: 'EAN-13', ex: '594123456789', hint: '12 cifre; a 13-a (de control) se calculează singură.' },
   ean8: { label: 'EAN-8', ex: '5941234', hint: '7 cifre; a 8-a se calculează singură.' },
   upca: { label: 'UPC-A', ex: '01234567890', hint: '11 cifre; a 12-a se calculează singură.' },

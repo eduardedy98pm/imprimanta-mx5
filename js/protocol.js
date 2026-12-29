@@ -75,6 +75,9 @@ export function parseFrames(bytes) {
   }
   return out;
 }
+/** Modelul după numele Bluetooth (ex. „MX06-1234”); fără nume recunoscut rămâne MX06. */
+export const modelOf = n => String(n || '').toUpperCase().match(/MXTP|MX\d\d|GB0\d|GT01|YT01|PD01|SC03|X[56]H?/)?.[0] || 'MX06';
+export const isWorking = b => !!(b & 0x80);
 /** Biții de stare raportați de A3 (după comportamentul cunoscut al familiei). */
 export function parseState(b) {
   const f = [];

@@ -7,26 +7,26 @@ import { bitmap, rotate, mirror, invert, crop, stack } from './raster.js';
 export const HEAD_MM = WIDTH / MM; // 48 mm
 /** page: across = lățimea pe rolă (mm), len = lungimea (mm), auto = lungime după conținut, land = culcat */
 export const newPage = (o = {}) => ({ across: 48, len: 60, auto: true, land: false, margin: 1, shape: 'rect', bg: 'white', ...o });
-export const newDoc = (name = 'Fără titlu', page = {}, els = []) => ({ id: newId(), name, updated: Date.now(), page: newPage(page), els, series: { start: 1, step: 1, count: 1, pad: 3 }, data: null });
+export const newDoc = (name = 'Fără titlu', page = {}, els = []) => ({ id: newId(), name, updated: Date.now(), page: newPage(page), els, series: { start: 1, step: 1, count: 1, pad: 3 }, data: null, multi: false });
 export const pageDots = p => { const a = Math.round(p.across * MM), l = Math.round(p.len * MM); return p.land ? { w: l, h: a } : { w: a, h: l }; };
 
 /** Desenează o pagină. {canvas, w, h, items:[{el, ...}]} */
 export async function renderDoc(doc, vars = makeVars(doc)) {
-  const els = doc.els.filter(e => !e.hidden); await prepare(els);
+  const els = doc.els.filter(e => !e.hidden && (e.only == null || e.only === vars.i)); await prepare(els);
   const page = pageDots(doc.page), P = doc.page, free = els.filter(e => !(e.type === 'frame' && e.page));
   const items = new Map(free.map(e => [e, renderElement(e, vars)]));
   if (P.auto) { let m = 0; for (const r of items.values()) m = Math.max(m, P.land ? r.x + r.w : r.y + r.h); const len = Math.min(16000, Math.max(5 * MM, m + Math.round(P.margin * MM))); if (P.land) page.w = len; else page.h = len; }
   for (const e of els) if (!items.has(e)) items.set(e, renderElement(e, vars, page));
   const canvas = document.createElement('canvas'); canvas.width = page.w; canvas.height = page.h; const c = canvas.getContext('2d', { willReadFrequently: true });
   c.fillStyle = '#fff'; c.fillRect(0, 0, page.w, page.h); c.imageSmoothingEnabled = false;
-  for (const e of els) { const r = items.get(e); if (r.canvas) c.drawImage(r.canvas, r.x, r.y); }
+  for (const e of els) { const r = items.get(e); if (r.canvas) c.drawImage(r.canvas, r.x - (r.ov || 0), r.y - (r.ov || 0)); }
   return { canvas, w: page.w, h: page.h, items: els.map(el => ({ el, ...items.get(el) })) };
 }
 export function toBitmap(canvas) { const { width: w, height: h } = canvas, d = canvas.getContext('2d').getImageData(0, 0, w, h).data, b = bitmap(w, h); for (let i = 0; i < b.d.length; i++) b.d[i] = d[i * 4] < 128 ? 1 : 0; return b; }
 export function toCanvas(b) { const cv = document.createElement('canvas'); cv.width = b.w; cv.height = b.h; const c = cv.getContext('2d'), id = c.createImageData(b.w, b.h); for (let i = 0; i < b.d.length; i++) { const p = i * 4; id.data[p] = id.data[p + 1] = id.data[p + 2] = b.d[i] ? 0 : 255; id.data[p + 3] = 255; } c.putImageData(id, 0, 0); return cv; }
 
-/** Câte bucăți diferite are seria (rânduri CSV sau numărătoare). */
-export const seriesCount = doc => doc.data?.rows.length || Math.max(1, Math.round(+doc.series?.count) || 1);
+/** Câte bucăți diferite sunt: rânduri CSV, numărătoare sau foi separate (el.only). */
+export const seriesCount = doc => Math.max(doc.data?.rows.length || Math.max(1, Math.round(+doc.series?.count) || 1), ...doc.els.map(e => (e.only ?? 0) + 1));
 
 /** Așază o pagină pe capul de 384 de puncte; dacă e mai lată, o taie în fâșii. */
 export function layPage(b, doc, s) {

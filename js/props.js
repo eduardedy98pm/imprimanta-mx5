@@ -6,6 +6,7 @@ import { DITHERS } from './raster.js';
 import { CODES } from './codes.js';
 import { GENS } from './generators.js';
 import { makeVars } from './vars.js';
+import { seriesCount } from './doc.js';
 import * as stage from './stage.js';
 import { readImage, iconPicker, drawDialog, codeWizard } from './add.js';
 
@@ -59,8 +60,8 @@ const forms = {
   frame: el => [sel('Model', el.style, FRAMES, P('style')), range('Grosime', el.stroke, 1, 20, 1, P('stroke')), range('Distanța de la margine', el.inset, 0, 10, .5, P('inset'), 'mm'), toggle('Urmează marginea paginii', el.page, again(P('page')))],
   draw: el => [btn('Continuă desenul', 'pencil', () => drawDialog(el), 'wide'), range('Grosime', el.stroke, 1, 40, 1, P('stroke'))],
   gen: el => {
-    const g = GENS[el.gen], set = k => v => patch({ params: { ...g.def(), ...selected().params, [k]: v } }, el.id + k), val = { ...g.def(), ...el.params };
-    return Object.entries(g.params).map(([k, p]) => p.type === 'range' ? range(p.label, val[k], p.min, p.max, p.step, set(k)) : p.type === 'toggle' ? toggle(p.label, val[k], set(k)) : p.type === 'select' ? sel(p.label, val[k], p.options, set(k)) : p.type === 'textarea' ? area(p.label, val[k], set(k), { rows: 5 }) : p.type === 'month' ? text(p.label + ' (gol = luna curentă)', val[k], set(k), { type: 'month' }) : p.type === 'seed' ? row(btn('Altă variantă', 'dices', () => { patch({ params: { ...g.def(), ...selected().params, seed: 1 + Math.floor(Math.random() * 99999) } }); }, 'wide')) : text(p.label, val[k], set(k)));
+    const g = GENS[el.gen]; if (!g) return [note('Elementul vine dintr-o versiune mai nouă a aplicației.')]; const set = k => v => { const q = { ...g.def(), ...selected().params, [k]: v }; if (g.regen?.includes(k)) for (const [n, x] of Object.entries(g.params)) if (x.type === 'regen') { q[n] = x.make(q); const t = document.querySelector('#props .regen textarea'); if (t) t.value = q[n]; } patch({ params: q }, el.id + k); }, val = { ...g.def(), ...el.params };
+    return Object.entries(g.params).map(([k, p]) => p.type === 'range' ? range(p.label, val[k], p.min, p.max, p.step, g.fixW ? v => { set(k)(v); patch({ w: g.fixW({ ...g.def(), ...selected().params }) }, el.id + k); } : set(k)) : p.type === 'toggle' ? toggle(p.label, val[k], set(k)) : p.type === 'select' ? sel(p.label, val[k], p.options, set(k)) : p.type === 'textarea' ? area(p.label, val[k], set(k), { rows: 5 }) : p.type === 'date' || p.type === 'time' ? text(p.label, val[k], set(k), { type: p.type }) : p.type === 'regen' ? [btn('Generează', 'refresh-cw', () => { const q = { ...g.def(), ...selected().params }; patch({ params: { ...q, [k]: p.make(q) } }); emit('sel'); }, 'wide primary'), h('div', { class: 'regen' }, area(p.label, val[k], set(k), { rows: 4 }))] : p.type === 'month' ? text(p.label + ' (gol = luna curentă)', val[k], set(k), { type: 'month' }) : p.type === 'seed' ? row(btn('Altă variantă', 'dices', () => { patch({ params: { ...g.def(), ...selected().params, seed: 1 + Math.floor(Math.random() * 99999) } }); }, 'wide')) : text(p.label, val[k], set(k)));
   },
 };
 export function codeInfo(it) {
@@ -71,14 +72,15 @@ export function codeInfo(it) {
 export function props() {
   const el = selected(); if (!el) return null; const b = sizeOf(el, makeVars(S.doc)), pg = el.type === 'frame' && el.page, num = (l, v, f, o = {}) => { const i = h('input', { type: 'number', step: String(o.step || .5), inputmode: 'decimal', value: String(v), onchange: e => { if (e.target.value !== '' && isFinite(e.target.value)) { f(+e.target.value); emit('sel'); } } }); return h('label', { class: 'mini' }, h('span', {}, l), i); };
   return h('div', { class: 'panel', id: 'propsbody' },
-    h('header', { class: 'phead' }, h('span', { class: 'badge' }, icon(el.type === 'gen' ? GENS[el.gen].icon : DEF[el.type].icon, 18)), h('h2', {}, titleOf(el)), ibtn(el.locked ? 'Deblochează' : 'Blochează', el.locked ? 'lock' : 'lock-open', () => { patch({ locked: !el.locked }); emit('sel'); }), ibtn('Dublează', 'copy', duplicate), ibtn('Șterge', 'trash', removeSel), ibtn('Gata', 'check', () => select(null), 'done')),
+    h('header', { class: 'phead' }, h('span', { class: 'badge' }, icon(el.type === 'gen' ? GENS[el.gen]?.icon || 'blocks' : DEF[el.type].icon, 18)), h('h2', {}, titleOf(el)), ibtn(el.locked ? 'Deblochează' : 'Blochează', el.locked ? 'lock' : 'lock-open', () => { patch({ locked: !el.locked }); emit('sel'); }), ibtn('Dublează', 'copy', duplicate), ibtn('Șterge', 'trash', removeSel), ibtn('Gata', 'check', () => select(null), 'done')),
     forms[el.type](el),
     pg ? null : group('Așezare', h('div', { class: 'alignrow' }, [['left', 'align-start-vertical', 'Lipește la stânga'], ['cx', 'align-center-vertical', 'Centrează pe orizontală'], ['right', 'align-end-vertical', 'Lipește la dreapta'], ['top', 'align-start-horizontal', 'Lipește sus'], ['cy', 'align-center-horizontal', 'Centrează pe verticală'], ['bottom', 'align-end-horizontal', 'Lipește jos']].map(([k, i, t]) => ibtn(t, i, () => stage.alignSel(k)))),
       h('div', { class: 'minis' }, num('X mm', mm(b.x), v => patch({ x: Math.round(v * MM) })), num('Y mm', mm(b.y), v => patch({ y: Math.round(v * MM) })), num('Lățime', mm(b.w), v => patch({ w: Math.max(8, Math.round(v * MM)) })), num('Înălțime', mm(b.h), v => patch({ h: Math.max(4, Math.round(v * MM)) })), num('Rotire °', el.rot, v => patch({ rot: ((v % 360) + 360) % 360 }), { step: 1 }), btn('90°', 'rotate-cw', () => { patch({ rot: (el.rot + 90) % 360 }); emit('sel'); }))),
+    seriesCount(S.doc) > 1 ? toggle(`Doar pe bucata ${S.idx + 1}`, el.only != null, v => { patch({ only: v ? S.idx : null }); emit('sel'); }) : null,
     group('Ordine', row(btn('În față', 'bring-to-front', () => order('top')), btn('În spate', 'send-to-back', () => order('bottom')))));
 }
 export function layers() {
   if (!S.doc.els.length) return note('Elementele adăugate apar aici, de sus în jos.');
-  return h('ul', { class: 'layers' }, [...S.doc.els].reverse().map(el => h('li', { class: el.id === S.sel ? 'on' : '' }, h('button', { type: 'button', class: 'lname', onclick: () => select(el.id) }, icon(el.type === 'gen' ? GENS[el.gen].icon : DEF[el.type].icon, 17), h('span', {}, titleOf(el))),
+  return h('ul', { class: 'layers' }, S.doc.els.filter(e => e.only == null || e.only === S.idx).reverse().map(el => h('li', { class: el.id === S.sel ? 'on' : '' }, h('button', { type: 'button', class: 'lname', onclick: () => select(el.id) }, icon(el.type === 'gen' ? GENS[el.gen]?.icon || 'blocks' : DEF[el.type].icon, 17), h('span', {}, titleOf(el))),
     ibtn('Mai sus', 'chevron-up', () => { S.sel = el.id; order(1); emit('sel'); }), ibtn('Mai jos', 'chevron-down', () => { S.sel = el.id; order(-1); emit('sel'); }), ibtn(el.hidden ? 'Arată' : 'Ascunde', el.hidden ? 'eye-off' : 'eye', () => { change(d => { d.els.find(x => x.id === el.id).hidden = !el.hidden; }); emit('sel'); }), ibtn(el.locked ? 'Deblochează' : 'Blochează', el.locked ? 'lock' : 'lock-open', () => { change(d => { d.els.find(x => x.id === el.id).locked = !el.locked; }); emit('sel'); }))));
 }

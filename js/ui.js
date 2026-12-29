@@ -32,7 +32,7 @@ export const row = (...k) => h('div', { class: 'row' }, ...k);
 export const group = (title, ...k) => h('section', { class: 'group' }, title && h('h3', {}, title), ...k);
 export const more = (title, ...k) => h('details', { class: 'more' }, h('summary', {}, title), ...k);
 export const note = (t, cls = '') => h('p', { class: 'note ' + cls }, t);
-export function toast(msg, kind = '') { const t = h('div', { class: 'toast ' + kind, role: 'status' }, msg); document.getElementById('toasts').append(t); setTimeout(() => t.remove(), kind === 'bad' ? 7000 : 3200); }
+export function toast(msg, kind = '') { const t = h('div', { class: 'toast ' + kind, role: 'status' }, msg), box = document.getElementById('toasts'); [...box.children].filter(x => x.textContent === msg).forEach(x => x.remove()); box.append(t); setTimeout(() => t.remove(), kind === 'bad' ? 7000 : 3200); }
 export function dialog(title, body, actions = []) {
   return new Promise(ok => { const d = h('dialog', {}, h('header', {}, h('h2', {}, title), ibtn('Închide', 'x', () => d.close())), h('div', { class: 'dbody' }, body), actions.length > 0 && h('footer', {}, actions.map(a => btn(a.label, a.icon, async () => { if (a.run && await a.run() === false) return; d.returnValue = a.value || a.label; d.close(d.returnValue); }, a.cls)))); d.addEventListener('close', () => { d.remove(); ok(d.returnValue); }); document.body.append(d); d.showModal(); });
 }

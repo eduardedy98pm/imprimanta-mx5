@@ -3,15 +3,19 @@ import { newDoc, newPage, renderDoc, buildJob, toCanvas, seriesCount } from './d
 import { make, SHAPES, LINES, FRAMES, shapePath, newId, MM } from './elements.js';
 import { h, icon, btn, ibtn, range, text, area, select as sel, toggle, seg, row, group, more, note, toast, dialog, pickFile, saveBlob } from './ui.js';
 import { TEMPLATES } from './templates.js';
-import { GENS } from './generators.js';
+import { BLOCKS, STYLES, elsOf } from './blocks.js';
+import { CAR_BLOCKS } from './templates-car.js';
+import { ICON_CATS } from './icons-data.js';
+import { GENS, fresh } from './generators.js';
+import { pdfDialog, docToPdf } from './pdf.js';
 import { CODES } from './codes.js';
-import { parseCSV } from './vars.js';
+import { parseCSV, makeVars } from './vars.js';
 import { pack, bitmap, stack } from './raster.js';
 import { encodeJob, startPackets, endPackets, feedPackets, cmd, WIDTH, frame } from './protocol.js';
 import { Printer, Cancelled } from './ble.js';
 import * as stage from './stage.js';
 import { props, layers, removeSel, duplicate, codeInfo } from './props.js';
-import { add, addImage, iconPicker, codeWizard, drawDialog, QR_KINDS } from './add.js';
+import { add, addGroup, addImage, iconPicker, codeWizard, drawDialog, QR_KINDS } from './add.js';
 import * as conv from './convert.js';
 import * as store from './store.js';
 
@@ -22,47 +26,56 @@ const tiles = (...t) => h('div', { class: 'tiles' }, ...t);
 
 // ---------- Elemente ----------
 const shapeIcon = s => { const c = h('canvas', { width: 64, height: 64 }), g = c.getContext('2d'); g.lineWidth = 4; g.lineJoin = 'round'; g.strokeStyle = getComputedStyle(document.body).color; g.stroke(shapePath(s, 6, 10, 52, 44, 4)); return c; };
+
+// ---------- Galerii (șabloane, generatoare, elemente) ----------
+const view = { add: 'De bază', tpl: 'Toate', gen: 'Toate' }, query = {}, norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+async function thumb(box, t) { try { const d = newDoc(t.name, t.page, await elsOf(t)); if (t.series) d.series = t.series; const r = await renderDoc(d); r.canvas.setAttribute('aria-hidden', 'true'); if (d.page.shape === 'circle') r.canvas.style.borderRadius = '50%'; box.replaceChildren(r.canvas); } catch (e) { console.error(t.name, e); } }
+function cards(list) {
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { io.unobserve(e.target); thumb(e.target.querySelector('.th'), e.target.tpl); } }), { rootMargin: '200px' });
+  return h('div', { class: 'tpls' }, list.map(t => { const c = h('div', { class: 'tpl' + (t.page?.land ? ' land' : '') }, h('button', { type: 'button', onclick: guard(() => t.go(t)) }, h('div', { class: 'th' }), h('span', {}, t.name)), t.del && ibtn('Șterge șablonul', 'trash', t.del, 'del')); c.tpl = t; io.observe(c); return c; }));
+}
+/** Categorii + căutare + conținut. render(cat, q) întoarce nodurile de afișat. */
+function browse(key, cats, hint, render) {
+  const chips = h('div', { class: 'chips scroll' }), box = h('div', { class: 'gallery' }), fill = async () => { if (!cats.includes(view[key])) view[key] = cats[0]; chips.replaceChildren(...cats.map(c => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(c === view[key]), onclick: () => { view[key] = c; query[key] = ''; inp.value = ''; fill(); } }, c))); box.replaceChildren(...[await render(view[key], norm((query[key] || '').trim()), fill)].flat(Infinity).filter(Boolean)); };
+  const inp = h('input', { type: 'search', placeholder: hint, 'aria-label': hint, value: query[key] || '', oninput: e => { query[key] = e.target.value; fill(); } }); fill(); return [inp, chips, box];
+}
+/** Potrivire fără diacritice și fără terminația cuvântului (parolă ~ parole). */
+const hit = (s, q) => { s = norm(s); return q.split(/\s+/).every(x => s.includes(x.length > 4 ? x.slice(0, -1) : x)); };
+const found = (list, cat, q) => list.filter(t => q ? hit(`${t.name} ${t.cat}`, q) : cat === 'Toate' || t.cat === cat);
+const none = note('Nu am găsit nimic. Încearcă alt cuvânt.');
+const addGen = k => { const g = GENS[k]; if (g.wide && !S.doc.els.length) change(d => { d.page = { ...d.page, land: true, auto: true, across: g.h < 100 ? Math.ceil(g.h / MM) : 48 }; }); add('gen', { gen: k, w: g.w, h: g.h, params: fresh(k) }, g.wide && S.doc.page.land && !S.doc.els.length ? { x: 8, y: g.h < 100 ? 0 : 8 } : null); };
+const genCard = ([k, g]) => ({ name: g.label, cat: g.cat, page: { auto: true, land: !!g.wide, across: g.wide && g.h < 100 ? Math.ceil(g.h / MM) : 48 }, els: () => [make('gen', { gen: k, x: 8, y: g.wide ? 0 : 8, w: g.w, h: g.h, params: g.regen ? fresh(k) : {} })], go: () => addGen(k) });
+const demo = (name, type, o, go) => ({ name, page: { auto: true }, els: () => [make(type, o)], go: go || (() => add(type, structuredClone(o))) });
 function panelAdd() {
-  return [
-    tiles(
+  const cats = ['De bază', 'Inteligente', 'Mașină', 'Ansambluri', 'Text', 'Forme', 'Linii', 'Chenare', 'Straturi'], W = Object.entries(GENS).filter(([, g]) => g.cat === 'widget').map(genCard), blk = ([name, els]) => ({ name, page: { auto: true }, flow: true, els: () => [els().map(e => ({ ...e, x: e.x + 8 }))], go: () => addGroup(els()) }), B = BLOCKS.map(blk), K = CAR_BLOCKS.map(blk), A = Object.entries(GENS).filter(([, g]) => g.car).map(genCard), X = Object.entries(STYLES).map(([n, o]) => demo(n, 'text', { ...o, x: 8, y: 8 })), Q = Object.entries(FRAMES).map(([k, l]) => ({ name: l, page: { auto: false, len: 34 }, els: () => [make('frame', { style: k })], go: () => add('frame', { style: k }) })), N = Object.entries(LINES).map(([k, l]) => demo(l, 'line', { style: k, x: 8, y: 8, ...(/dot|dash|solid|double|thick|fade/.test(k) ? {} : { h: 32, stroke: 3 }) }));
+  const shapes = q => h('div', { class: 'shapes' }, Object.entries(SHAPES).filter(([, l]) => hit(l, q)).map(([k, l]) => h('button', { type: 'button', title: l, 'aria-label': l, onclick: () => add('shape', { shape: k, ...(/rect|ellipse|arrow|bubble|tag|ribbon|triangle|trapezoid|para|cloud|thought|puzzle|folder|callout|fish|frameh|chevron/.test(k) ? {} : k === 'bone' ? { w: 200, h: 90 } : { w: 140, h: 140 }) }) }, shapeIcon(k))));
+  return browse('add', cats, 'Caută un element: listă, semnătură, stea…', (c, q) => {
+    if (q) { const r = [...W, ...B, ...K, ...X, ...Q, ...N].filter(t => hit(t.name, q)), s = shapes(q); return r.length || s.childElementCount ? [s.childElementCount ? s : null, r.length ? cards(r) : null, btn('Caută și în pictograme', 'search', () => iconPicker(k => add('icon', { icon: k }), query.add), 'wide')] : [none, btn('Caută în pictograme', 'search', () => iconPicker(k => add('icon', { icon: k }), query.add), 'wide')]; }
+    if (c === 'Inteligente') return cards(W); if (c === 'Mașină') return [cards([...A, ...K]), group('Pictograme auto', h('div', { class: 'shapes' }, ICON_CATS['Mașină'].map(([k, t]) => h('button', { type: 'button', title: t, 'aria-label': t, onclick: () => add('icon', { icon: k }) }, icon(k))))), note('Calculele, etichetele și listele auto sunt la Generatoare și Șabloane → Mașină.')]; if (c === 'Ansambluri') return cards(B); if (c === 'Text') return cards(X); if (c === 'Forme') return shapes(''); if (c === 'Linii') return cards(N); if (c === 'Chenare') return cards(Q); if (c === 'Straturi') return h('div', { id: 'layers' }, layers());
+    return [tiles(
       tile('Text', 'type', () => { add('text'); emit('edit'); }), tile('Cod QR', 'qr-code', () => add('code')), tile('Cod de bare', 'barcode', () => add('code', { kind: 'code128', text: CODES.code128.ex, w: 368, h: 130 })), tile('Marker AR', 'scan-line', () => add('code', { kind: 'aruco', text: '7' })),
-      tile('Imagine', 'image', async () => { for (const f of await pickFile('image/*', { multiple: true })) await addImage(f); }), tile('Pictogramă', 'heart', () => iconPicker(k => add('icon', { icon: k }))), tile('Emoji', 'sticker', () => { add('emoji'); emit('edit'); }), tile('Desen liber', 'pencil', () => drawDialog()),
-      tile('Tabel', 'table', () => add('table')), tile('Linie', 'minus', () => add('line')), tile('Chenar', 'frame', () => { add('frame'); }), tile('Titlu negru', 'type-outline', () => add('text', { text: 'TITLU', fx: 'invert', pad: 8, radius: 12, size: 56 }))),
-    group('Forme', h('div', { class: 'shapes' }, Object.entries(SHAPES).map(([k, l]) => h('button', { type: 'button', title: l, 'aria-label': l, onclick: () => add('shape', { shape: k, ...(['star', 'heart', 'burst', 'hexagon', 'pentagon', 'cat'].includes(k) ? { w: 140, h: 140 } : {}) }) }, shapeIcon(k))))),
-    group('Separatoare', h('div', { class: 'chips' }, Object.entries(LINES).map(([k, l]) => h('button', { type: 'button', class: 'chip', onclick: () => add('line', { style: k, ...(['hearts', 'stars', 'paws', 'cut'].includes(k) ? { h: 32, stroke: 3 } : {}) }) }, l)))),
-    group('Straturi', h('div', { id: 'layers' }, layers())),
-  ];
+      tile('Listă', 'list', () => addGen('list')), tile('Tabel', 'table', () => add('table')), tile('Pictogramă', 'heart', () => iconPicker(k => add('icon', { icon: k }))), tile('Chenar', 'frame', () => { add('frame'); }), tile('Linie', 'minus', () => add('line')), tile('Titlu negru', 'type-outline', () => add('text', { text: 'TITLU', fx: 'invert', pad: 8, radius: 12, size: 56 })),
+      tile('Emoji', 'sticker', () => { add('emoji'); emit('edit'); }), tile('Desen liber', 'pencil', () => drawDialog()), tile('Imagine', 'image', async () => { for (const f of await pickFile('image/*', { multiple: true })) await addImage(f); }), tile('PDF', 'file-text', async () => { const [f] = await pickFile('application/pdf,.pdf'); if (f) await importPdf(f); })),
+    group('Forme', shapes('')), group('Straturi', h('div', { id: 'layers' }, layers()))];
+  });
 }
 // ---------- Șabloane ----------
-let tplCat = 'Toate';
-async function thumb(box, t) { try { const d = newDoc(t.name, t.page, typeof t.els === 'function' ? t.els() : t.els); if (t.series) d.series = t.series; const r = await renderDoc(d); r.canvas.setAttribute('aria-hidden', 'true'); if (d.page.shape === 'circle') r.canvas.style.borderRadius = '50%'; box.replaceChildren(r.canvas); } catch (e) { console.error(t.name, e); } }
-const fromTpl = t => { const d = newDoc(t.name, t.page, (typeof t.els === 'function' ? t.els() : t.els).map(e => ({ ...e, id: newId() }))); if (t.series) d.series = { ...t.series }; open(d); if (!wide()) collapse(false); toast(`Șablon deschis: ${t.name}`); };
+const fromTpl = async t => { const els = (await elsOf(t)).map(e => ({ ...e, id: newId(), ...(e.type === 'gen' && GENS[e.gen] ? { params: fresh(e.gen, e.params) } : {}) })), d = newDoc(t.name, t.page, els); if (t.series) d.series = { ...t.series }; if (t.multi) d.multi = true; open(d); if (!wide()) collapse(false); toast(`Șablon deschis: ${t.name}`); };
 function panelTpl() {
-  const grid = h('div', { class: 'tpls' }), cats = ['Toate', ...new Set(TEMPLATES.map(t => t.cat)), 'Ale mele'], chips = h('div', { class: 'chips' });
-  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { io.unobserve(e.target); thumb(e.target.querySelector('.th'), e.target.tpl); } }), { rootMargin: '200px' });
-  const fill = async () => {
-    chips.replaceChildren(...cats.map(c => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(c === tplCat), onclick: () => { tplCat = c; fill(); } }, c))); const mine = tplCat === 'Ale mele' ? await store.all('templates').catch(() => []) : null;
-    const list = mine || TEMPLATES.filter(t => tplCat === 'Toate' || t.cat === tplCat); grid.replaceChildren(...list.map(t => { const c = h('div', { class: 'tpl' + (t.page?.land ? ' land' : '') }, h('button', { type: 'button', onclick: () => fromTpl(t) }, h('div', { class: 'th' }), h('span', {}, t.name)), mine && ibtn('Șterge șablonul', 'trash', async () => { await store.del('templates', t.id); fill(); }, 'del')); c.tpl = t; io.observe(c); return c; }));
-    if (!list.length) grid.replaceChildren(note('Nu ai încă șabloane proprii. Deschide un proiect și apasă „Salvează ca șablon”.'));
-  }; fill();
-  return [chips, grid, btn('Salvează foaia curentă ca șablon', 'save', guard(async () => { if (!S.doc.els.length) throw new Error('Foaia e goală.'); let n = S.doc.name; if (await dialog('Salvează ca șablon', text('Numele șablonului', n, v => { n = v; }), [{ label: 'Salvează', icon: 'check', cls: 'primary', value: 'ok' }]) === 'ok') { await store.put('templates', { id: newId(), name: n || 'Șablon', page: S.doc.page, series: S.doc.series, els: S.doc.els }); tplCat = 'Ale mele'; fill(); } }), 'wide')];
+  let fill; return [...browse('tpl', ['Toate', ...new Set(TEMPLATES.map(t => t.cat)), 'Ale mele'], `Caută în ${TEMPLATES.length} de șabloane`, async (c, q, f) => {
+    fill = f; const mine = c === 'Ale mele' || q ? (await store.all('templates').catch(() => [])).map(t => ({ ...t, cat: 'Ale mele', go: fromTpl, del: async () => { await store.del('templates', t.id); f(); } })) : [], list = found([...TEMPLATES.map(t => ({ ...t, go: fromTpl })), ...mine], c, q);
+    return list.length ? cards(list) : c === 'Ale mele' && !q ? note('Nu ai încă șabloane proprii. Deschide un proiect și apasă „Salvează ca șablon”.') : none;
+  }), btn('Salvează foaia curentă ca șablon', 'save', guard(async () => { if (!S.doc.els.length) throw new Error('Foaia e goală.'); let n = S.doc.name; if (await dialog('Salvează ca șablon', text('Numele șablonului', n, v => { n = v; }), [{ label: 'Salvează', icon: 'check', cls: 'primary', value: 'ok' }]) === 'ok') { await store.put('templates', { id: newId(), name: n || 'Șablon', page: S.doc.page, series: S.doc.series, multi: S.doc.multi, els: S.doc.els }); view.tpl = 'Ale mele'; fill(); } }), 'wide')];
 }
 // ---------- Generatoare ----------
 function panelGen() {
-  return [
-    group('Coduri QR gata formatate', tiles(Object.entries(QR_KINDS).map(([k, v]) => tile(v.l, v.i, () => codeWizard(t => { add('code', { text: t, w: 240, h: 240 }); }, k))))),
-    group('Coduri de bare și 2D', h('div', { class: 'chips' }, Object.entries(CODES).filter(([k]) => k !== 'qrcode').map(([k, v]) => h('button', { type: 'button', class: 'chip', title: v.hint, onclick: () => add('code', { kind: k, text: v.ex, ...(v.d2 && k !== 'pdf417' ? {} : { w: 368, h: 130 }) }) }, v.label)))),
-    group('Pagini generate', tiles(Object.entries(GENS).map(([k, g]) => tile(g.label, g.icon, () => { if (g.wide && !S.doc.els.length) change(d => { d.page = { ...d.page, land: true, auto: true, across: 16 }; }); add('gen', { gen: k, w: g.w, h: g.h, params: { ...g.def(), ...(g.def().seed ? { seed: 1 + Math.floor(Math.random() * 99999) } : {}) } }, g.wide && S.doc.page.land ? { x: 8, y: 8 } : null); })))),
-    group('Serii', note('Numerotează automat etichete sau tipărește câte una pentru fiecare rând dintr-un tabel.'), btn('Deschide seria', 'hash', () => { go('print'); setTimeout(() => $('series')?.scrollIntoView({ block: 'start' }), 50); }, 'wide')),
-  ];
+  const G = Object.entries(GENS).filter(([, g]) => g.cat !== 'widget').map(genCard), order = ['Liste', 'Organizare', 'Casă', 'Mașină', 'Programator', 'Manager', 'Birou', 'Sănătate', 'Călătorii', 'Copii', 'Joacă'], all = [...G].sort((a, b) => order.indexOf(a.cat) - order.indexOf(b.cat));
+  const qr = q => Object.entries(QR_KINDS).filter(([, v]) => hit('QR ' + v.l, q)).map(([k, v]) => tile(v.l, v.i, () => codeWizard(t => { add('code', { text: t, w: 240, h: 240 }); }, k))), codes = () => [group('Coduri QR gata formatate', tiles(qr(''))), group('Coduri de bare și 2D', h('div', { class: 'chips' }, Object.entries(CODES).filter(([k]) => k !== 'qrcode').map(([k, v]) => h('button', { type: 'button', class: 'chip', title: v.hint, onclick: () => add('code', { kind: k, text: v.ex, ...(v.d2 && k !== 'pdf417' ? {} : { w: 368, h: 130 }) }) }, v.label)))),
+    group('Serii', note('Numerotează automat etichete sau tipărește câte una pentru fiecare rând dintr-un tabel.'), btn('Deschide seria', 'hash', () => { go('print'); setTimeout(() => $('series')?.scrollIntoView({ block: 'start' }), 50); }, 'wide'))];
+  return browse('gen', ['Toate', 'Coduri', ...order], 'Caută: parolă, meniu, Gantt…', (c, q) => { if (c === 'Coduri' && !q) return codes(); const l = found(all, c, q), t = q ? qr(q) : []; return l.length || t.length ? [t.length ? tiles(t) : null, l.length ? cards(l) : null] : none; });
 }
 // ---------- Convertoare ----------
-async function importPdf(file) {
-  let r = '', trim = true, strips = 1;
-  if (await dialog('PDF în foaie', [text('Pagini (ex. 1, 3-5; gol = toate, maximum 20)', '', v => { r = v; }), toggle('Taie marginile albe', true, v => { trim = v; }), seg('Mărime', '1', { 1: 'O lățime de rolă', 2: '2 fâșii', 3: '3 fâșii', 4: '4 fâșii' }, v => { strips = +v; }), note('O pagină A4 pe o singură lățime iese mică. Cu 3–4 fâșii lipite una lângă alta textul devine lizibil.')], [{ label: 'Convertește', icon: 'check', cls: 'primary', value: 'ok' }]) !== 'ok') return;
-  toast('Convertesc PDF-ul…'); const W = 384 * strips, pages = await conv.pdfPages(file, { pages: n => conv.parseRange(r, n), trim, width: W }); if (!pages.length) throw new Error('Nicio pagină nu se potrivește cu selecția.');
-  let y = 0; const els = pages.map(p => { const e = make('image', { src: p.src, x: 0, y, w: W, h: Math.round(W * p.h / p.w), dither: 'threshold', threshold: 170, brightness: 0, contrast: 0, gamma: 1, sharpen: 30, levels: false }); y += e.h + 16; return e; }); open(newDoc(file.name.replace(/\.pdf$/i, ''), { across: 48 * strips, auto: true }, els));
-}
+const importPdf = f => pdfDialog(f, d => { open(d); if (!wide()) collapse(false); });
 async function importText(src, name) {
   const items = conv.markdown(src).slice(0, 200); if (!items.length) throw new Error('Fișierul e gol.'); const d = newDoc(name, { auto: true }); const vars = await import('./vars.js'), E = await import('./elements.js'); let y = 8; await E.prepare(items.map(o => make(o.type, o)));
   for (const o of items) { const e = make(o.type, { ...o, x: 8, y, w: 368 }); d.els.push(e); y += E.sizeOf(e, vars.makeVars(d)).h + 10; } open(d);
@@ -73,20 +86,26 @@ async function importAny(f) {
   if (/\.(ttf|otf|woff2?)$/i.test(f.name)) { const n = await conv.addFont(f); toast(`Fontul „${n}” e gata de folosit.`); return; } if (/^text\//.test(f.type) || /\.(md|txt)$/i.test(f.name)) return importText(await f.text(), f.name.replace(/\.\w+$/, '')); throw new Error('Nu știu să convertesc fișierul acesta.');
 }
 async function csvChoice(src) { const r = await dialog('Ce facem cu tabelul?', note('Îl poți pune pe foaie ca tabel sau poți tipări câte o etichetă pentru fiecare rând.'), [{ label: 'Tabel pe foaie', icon: 'table', value: 't' }, { label: 'O etichetă pe rând', icon: 'layers', cls: 'primary', value: 's' }]); if (r === 't') { const d = parseCSV(src); add('table', { text: [d.cols, ...d.rows].map(x => x.join(' | ')).join('\n'), size: 22 }); } else if (r === 's') await loadCSV(src); }
-async function importProject(f) { let d; try { d = JSON.parse(await f.text()); } catch {} if (d?.app !== 'atelier-mx05' || !Array.isArray(d.doc?.els)) throw new Error('Fișierul nu e un proiect salvat din această aplicație.'); const base = newDoc(String(d.doc.name || 'Proiect'), d.doc.page); open({ ...base, series: { ...base.series, ...d.doc.series }, data: d.doc.data || null, els: d.doc.els.map(e => ({ ...make(e.type), ...e, id: newId() })) }); }
+async function importProject(f) { let d; try { d = JSON.parse(await f.text()); } catch {} if (d?.app !== 'atelier-mx05' || !Array.isArray(d.doc?.els)) throw new Error('Fișierul nu e un proiect salvat din această aplicație.'); const base = newDoc(String(d.doc.name || 'Proiect'), d.doc.page); open({ ...base, series: { ...base.series, ...d.doc.series }, multi: !!d.doc.multi, data: d.doc.data || null, els: d.doc.els.map(e => ({ ...make(e.type), ...e, id: newId() })) }); }
 async function paste() { try { for (const it of await navigator.clipboard.read()) { const t = it.types.find(x => x.startsWith('image/')); if (t) return void await addImage(await it.getType(t)); if (it.types.includes('text/plain')) { const s = await (await it.getType('text/plain')).text(); if (s.trim()) return void add('text', { text: s, size: 30, bold: false, align: 'left' }); } } toast('Clipboardul e gol.'); } catch { toast('Browserul nu a permis citirea clipboardului.', 'bad'); } }
+const exportPdf = guard(async () => { if (!S.doc.els.length) throw new Error('Foaia e goală.'); toast('Pregătesc PDF-ul…'); saveBlob(await docToPdf(S.doc), (S.doc.name || 'foaie') + '.pdf'); });
 function panelConv() {
   let src = '', mode = 'morse', out = h('output', { class: 'out' }); const upd = () => { out.textContent = conv.TRANSFORMS[mode][1](src) || '…'; }; upd(); const one = (accept, f, o) => async () => { for (const x of await pickFile(accept, o)) await f(x); };
   return [
-    tiles(tile('Fotografie', 'image', one('image/*', f => addImage(f, { x: 0 }), { multiple: true })), tile('Cameră', 'camera', one('image/*', f => addImage(f), { capture: 'environment' })), tile('Foto în contur', 'slash', one('image/*', f => addImage(f, { effect: 'edges', dither: 'threshold', threshold: 170, sharpen: 0 }))), tile('PDF', 'file-text', one('application/pdf,.pdf', importPdf)),
-      tile('Text / Markdown', 'file-input', one('.txt,.md,text/plain,text/markdown', async f => importText(await f.text(), f.name.replace(/\.\w+$/, '')))), tile('CSV', 'table-2', one('.csv,text/csv', async f => csvChoice(await f.text()))), tile('Lipește', 'clipboard-paste', paste), tile('Font propriu', 'type-outline', one('.ttf,.otf,.woff,.woff2', async f => toast(`Fontul „${await conv.addFont(f)}” e gata de folosit.`))),
-      tile('Proiect', 'folder-open', one('.json,application/json', importProject))),
+    h('button', { type: 'button', class: 'pdfcard', onclick: guard(one('application/pdf,.pdf', importPdf)) }, icon('file-text', 34, 1.7), h('span', {}, h('strong', {}, 'PDF clar pe rolă'), h('small', {}, 'Text rearanjat și mărit, rânduri întregi sau pagina exactă. Alegi zona, paginile și mărimea.'))),
+    tiles(tile('Text / Markdown', 'file-input', one('.txt,.md,text/plain,text/markdown', async f => importText(await f.text(), f.name.replace(/\.\w+$/, '')))), tile('CSV', 'table-2', one('.csv,text/csv', async f => csvChoice(await f.text()))), tile('Lipește', 'clipboard-paste', paste), tile('Font propriu', 'type-outline', one('.ttf,.otf,.woff,.woff2', async f => toast(`Fontul „${await conv.addFont(f)}” e gata de folosit.`))),
+      tile('Proiect', 'folder-open', one('.json,application/json', importProject)), tile('Salvează ca PDF', 'download', exportPdf), tile('Imagine', 'image', one('image/*', f => addImage(f, { x: 0 }), { multiple: true })), tile('Cameră', 'camera', one('image/*', f => addImage(f), { capture: 'environment' }))),
     note('Poți trage fișiere direct peste foaie sau le poți lipi cu Ctrl+V. Dacă instalezi aplicația pe telefon, apare și în meniul „Distribuie” al galeriei.'),
     group('Convertor de text', area('Textul tău', '', v => { src = v; upd(); }, { placeholder: 'Scrie sau lipește aici' }), sel('Transformă în', mode, Object.fromEntries(Object.entries(conv.TRANSFORMS).map(([k, v]) => [k, v[0]])), v => { mode = v; upd(); }), out, btn('Adaugă pe foaie', 'plus', () => { if (!src.trim()) return toast('Scrie mai întâi un text.', 'bad'); add('text', { text: conv.TRANSFORMS[mode][1](src), size: 32, ...(mode === 'binary' || mode === 'hex' ? { font: 'JetBrains Mono', size: 24 } : {}) }); }, 'wide')),
   ];
 }
 // ---------- Pagină ----------
 const SIZES = { 'Rolă continuă': { across: 48, auto: true, land: false, shape: 'rect' }, 'Banner culcat': { across: 48, auto: true, land: true, shape: 'rect' }, '48 × 25': { across: 48, len: 25 }, '48 × 30': { across: 48, len: 30 }, '40 × 30': { across: 40, len: 30 }, '30 × 20': { across: 30, len: 20 }, '40 × 60': { across: 40, len: 60 }, 'Rotund 40': { across: 40, len: 40, shape: 'circle' }, 'Rotund 48': { across: 48, len: 48, shape: 'circle' }, 'Card 85 × 48': { across: 48, len: 85, land: true }, 'Poster 2 fâșii': { across: 96, len: 130 }, 'Poster 3 fâșii': { across: 144, len: 200 } };
+function addPage(copy = false) {
+  const n = S.doc.multi ? seriesCount(S.doc) : 1, at = S.idx; select(null); change(d => { if (!d.multi) { d.multi = true; d.els = d.els.map(e => ({ ...e, only: e.only ?? 0 })); } if (copy) d.els.push(...d.els.filter(e => e.only === (n === 1 ? 0 : at)).map(e => ({ ...e, id: newId(), only: n }))); d.series = { ...d.series, count: n + 1 }; }); S.idx = n; stage.draw(); show(); toast(`Foaia ${n + 1} e gata.`);
+}
+function dropPage() { const i = S.idx, n = seriesCount(S.doc); select(null); change(d => { d.els = d.els.filter(e => e.only !== i).map(e => e.only > i ? { ...e, only: e.only - 1 } : e); d.series = { ...d.series, count: Math.max(1, n - 1) }; if (n <= 2) d.multi = false; }); S.idx = Math.max(0, Math.min(i, n - 2)); stage.draw(); show(); }
+function flip(i) { S.idx = Math.max(0, Math.min(seriesCount(S.doc) - 1, i)); const el = selected(); if (el && el.only != null && el.only !== S.idx) select(null); else if (el) emit('sel'); const l = $('layers'); if (l) l.replaceChildren(layers()); if (!el) showProps(); stage.draw(); }
 function panelPage() {
   const p = S.doc.page, set = (o, k) => change(d => { d.page = { ...d.page, ...o }; }, k), re = o => { set(o); show(); };
   return [
@@ -95,7 +114,8 @@ function panelPage() {
     seg('Orientare', p.land ? 'l' : 'p', { p: 'Pe înălțime', l: 'Culcat (pe lungul rolei)' }, v => re({ land: v === 'l' })), toggle('Lungime automată, după conținut', p.auto, v => re({ auto: v, len: Math.max(10, Math.round((stage.last ? (p.land ? stage.last.w : stage.last.h) : 480) / MM)) })),
     range('Lățime pe rolă', p.across, 10, 192, 1, v => v >= 5 && v <= 192 && set({ across: v }, 'across'), 'mm'), p.auto ? null : range('Lungime', p.len, 8, 300, 1, v => v >= 5 && v <= 2000 && set({ len: v }, 'len'), 'mm'), range('Margine', p.margin, 0, 10, .5, v => set({ margin: v }, 'margin'), 'mm'),
     seg('Forma etichetei (doar ghidaj)', p.shape, { rect: 'Dreaptă', round: 'Rotunjită', circle: 'Rotundă' }, v => set({ shape: v })),
-    group('Fișier', row(btn('Imagine PNG', 'download', guard(async () => { const r = await renderDoc(S.doc); r.canvas.toBlob(b => saveBlob(b, (S.doc.name || 'foaie') + '.png')); })), btn('Proiect', 'save', () => saveBlob(new Blob([JSON.stringify({ app: 'atelier-mx05', v: 1, doc: S.doc })], { type: 'application/json' }), (S.doc.name || 'proiect') + '.json'))), btn('Golește foaia', 'eraser', () => { change(d => { d.els = []; }); select(null); toast('Foaie golită. O poți recupera cu Înapoi.'); }, 'wide')),
+    group('Foi în același proiect', note(S.doc.multi ? `Proiectul are ${seriesCount(S.doc)} foi. Săgețile de sub planșă trec de la una la alta, iar la tipărire ies toate.` : 'Pune mai multe foi diferite într-un proiect și tipărește-le una după alta.'), row(btn('Adaugă o foaie', 'file-plus', () => addPage()), btn('Dublează foaia', 'copy', () => addPage(true)), S.doc.multi && seriesCount(S.doc) > 1 ? btn('Șterge foaia', 'trash', dropPage) : null)),
+    group('Fișier', row(btn('PDF', 'file-text', exportPdf), btn('Imagine PNG', 'download', guard(async () => { const r = await renderDoc(S.doc, makeVars(S.doc, S.idx)); r.canvas.toBlob(b => saveBlob(b, (S.doc.name || 'foaie') + '.png')); })), btn('Proiect', 'save', () => saveBlob(new Blob([JSON.stringify({ app: 'atelier-mx05', v: 1, doc: S.doc })], { type: 'application/json' }), (S.doc.name || 'proiect') + '.json'))), btn('Golește foaia', 'eraser', () => { change(d => { d.els = []; }); select(null); toast('Foaie golită. O poți recupera cu Înapoi.'); }, 'wide')),
   ];
 }
 // ---------- Tipărire ----------
@@ -161,7 +181,7 @@ on('doc', () => { $('undo').disabled = !S.undo.length; $('redo').disabled = !S.r
 on('drawn', () => { const n = seriesCount(S.doc); $('pager').hidden = n < 2; $('pagerlab').textContent = `${S.idx + 1} / ${n}`; const ci = $('codeinfo'), el = selected(); if (ci && el) { const c = codeInfo(stage.last.items.find(i => i.el.id === el.id)); ci.replaceChildren(c); } });
 on('edit', () => setTimeout(() => { const t = document.querySelector('#props [data-main]'); if (t) { t.focus({ preventScroll: true }); t.select(); } }, 60)); on('savefail', () => toast('Nu am putut salva automat. Exportă proiectul ca fișier din Pagină.', 'bad'));
 
-for (const [id, ic, f] of [['undo', 'undo-2', undo], ['redo', 'redo-2', redo], ['zin', 'zoom-in', () => stage.zoom(1.25)], ['zout', 'zoom-out', () => stage.zoom(.8)], ['zfit', 'maximize', () => stage.zoom(0)], ['prev', 'chevron-left', () => { S.idx = Math.max(0, S.idx - 1); stage.draw(); }], ['next', 'chevron-right', () => { S.idx = Math.min(seriesCount(S.doc) - 1, S.idx + 1); stage.draw(); }]]) { $(id).append(icon(ic)); $(id).onclick = f; }
+for (const [id, ic, f] of [['undo', 'undo-2', undo], ['redo', 'redo-2', redo], ['zin', 'zoom-in', () => stage.zoom(1.25)], ['zout', 'zoom-out', () => stage.zoom(.8)], ['zfit', 'maximize', () => stage.zoom(0)], ['prev', 'chevron-left', () => flip(S.idx - 1)], ['next', 'chevron-right', () => flip(S.idx + 1)]]) { $(id).append(icon(ic)); $(id).onclick = f; }
 $('proj').prepend(icon('folder-open', 19)); $('proj').onclick = projects; $('print').prepend(icon('printer', 19)); $('print').onclick = () => printer.state === 'printing' ? printer.cancel() : doPrint();
 $('ring').onclick = guard(async () => { if (printer.state === 'off') await printer.connect(); else { if (!wide()) select(null); go('print'); } });
 

@@ -1,5 +1,6 @@
 // Prelucrarea imaginilor: ajustări, tramare (dithering) și împachetare pe biți.
 export const DITHERS = {
+  doc: 'Document (text clar)',
   threshold: 'Prag simplu', floyd: 'Floyd–Steinberg', atkinson: 'Atkinson', stucki: 'Stucki', jarvis: 'Jarvis', burkes: 'Burkes', sierra: 'Sierra Lite',
   bayer4: 'Bayer 4×4', bayer8: 'Bayer 8×8', halftone: 'Puncte de ziar', lines: 'Linii', noise: 'Granulat',
 };
@@ -50,6 +51,13 @@ export function dither(gray, w, h, algo = 'floyd', threshold = 128) {
       const old = g[i], black = old < threshold, e = (old - (black ? 0 : 255)) / div; if (black) out[i] = 1;
       if (e) for (const [dx, dy, k] of ks) { const X = x + dx, Y = y + dy; if (X >= 0 && X < w && Y < h) g[Y * w + X] += e * k; }
     }
+    return out;
+  }
+  if (algo === 'doc') { // prag raportat la fundalul local; zonele închise se tramează
+    const B = 16, W = Math.ceil(w / B), H = Math.ceil(h / B), m = new Float32Array(W * H), bg = new Float32Array(W * H);
+    for (let i = 0; i < gray.length; i++) { const k = (i / w / B | 0) * W + ((i % w) / B | 0); if (gray[i] > m[k]) m[k] = gray[i]; }
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let q = 0; for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const X = x + i, Y = y + j; if (X >= 0 && Y >= 0 && X < W && Y < H) q = Math.max(q, m[Y * W + X]); } bg[y * W + x] = q; }
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) { const b = bg[(y / B | 0) * W + (x / B | 0)], v = gray[i]; out[i] = (b > 150 ? v < b * threshold / 255 : v < 70 || v < (B8[y & 7][x & 7] + .5) * 4) ? 1 : 0; }
     return out;
   }
   const bias = threshold - 128; let seed = 1;

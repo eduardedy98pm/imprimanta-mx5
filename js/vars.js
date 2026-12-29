@@ -10,7 +10,7 @@ export function shift(d, n, u = 'z') {
 }
 export function makeVars(doc, i = 0, now = new Date()) {
   const s = doc.series || {}, rows = doc.data?.rows, row = rows?.length ? rows[i % rows.length] : null, num = (+s.start || 0) + i * (s.step === '' || s.step == null ? 1 : +s.step);
-  return { now, nr: String(num).padStart(+s.pad || 0, '0'), row: row && Object.fromEntries(doc.data.cols.map((c, k) => [c.trim().toLowerCase(), row[k] ?? ''])) };
+  return { i, now, nr: String(num).padStart(+s.pad || 0, '0'), row: row && Object.fromEntries(doc.data.cols.map((c, k) => [c.trim().toLowerCase(), row[k] ?? ''])) };
 }
 export const hasVars = t => typeof t === 'string' && /\{[^{}\n]+\}/.test(t);
 export function subst(text, v) {

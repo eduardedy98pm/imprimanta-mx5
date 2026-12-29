@@ -1,28 +1,6 @@
-// Convertoare: PDF, text/Markdown, CSV, transformări de text, fonturi proprii.
+// Convertoare: text/Markdown, CSV, transformări de text, fonturi proprii.
 import { customFonts } from './elements.js';
 import * as store from './store.js';
-
-let pdfjs;
-async function openPdf(data) {
-  if (!pdfjs) { pdfjs = await import('../vendor/pdf.min.mjs'); pdfjs.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href; }
-  return pdfjs.getDocument({ data, isEvalSupported: false }).promise;
-}
-/** Paginile alese ca imagini, cu marginile albe tăiate. */
-export async function pdfPages(file, { pages, trim, width = 768 }) {
-  const pdf = await openPdf(await file.arrayBuffer()), out = [];
-  for (const n of pages(pdf.numPages)) {
-    const pg = await pdf.getPage(n), v0 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: Math.min(4, Math.max(2, width * 1.6 / v0.width)) }), c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
-    const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); await pg.render({ canvasContext: g, viewport: vp }).promise; const r = trim ? trimCanvas(c) : c; out.push({ src: r.toDataURL('image/png'), w: r.width, h: r.height });
-  }
-  return out;
-}
-export function parseRange(s, max) { const r = new Set(); if (!s.trim()) return Array.from({ length: Math.min(max, 20) }, (_, i) => i + 1); for (const p of s.split(/[,; ]+/)) { const m = p.match(/^(\d+)(?:-(\d+))?$/); if (m) for (let i = +m[1]; i <= Math.min(max, +(m[2] || m[1])); i++) if (i > 0) r.add(i); } return [...r]; }
-export function trimCanvas(c, pad = 6) {
-  const { width: w, height: h } = c, d = c.getContext('2d').getImageData(0, 0, w, h).data; let x0 = w, y0 = h, x1 = -1, y1 = -1;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const p = (y * w + x) * 4; if (d[p + 3] > 20 && d[p] + d[p + 1] + d[p + 2] < 700) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
-  if (x1 < 0) return c; x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(w - 1, x1 + pad); y1 = Math.min(h - 1, y1 + pad);
-  const r = document.createElement('canvas'); r.width = x1 - x0 + 1; r.height = y1 - y0 + 1; r.getContext('2d').drawImage(c, -x0, -y0); return r;
-}
 
 /** Markdown simplu sau text → elemente [{type, ...}]. */
 export function markdown(src) {

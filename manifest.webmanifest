@@ -1,4 +1,4 @@
-{ "name": "Atelier MX06", "short_name": "Atelier MX06", "lang": "ro", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#e9e3f6", "theme_color": "#e9e3f6",
+{ "name": "Atelier MX06", "short_name": "Atelier MX06", "lang": "ro", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#ececec", "theme_color": "#ececec",
   "description": "Etichete, coduri și desene pentru imprimanta termică MX06.",
   "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }, { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }],
   "share_target": { "action": "./primit", "method": "POST", "enctype": "multipart/form-data", "params": { "title": "title", "text": "text", "url": "url", "files": [{ "name": "files", "accept": ["image/*", "application/pdf", "text/plain", "text/csv"] }] } } }

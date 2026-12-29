@@ -21,7 +21,7 @@ function show() {
 export function layout() {
   if (!last) return; const W = stage.clientWidth - 40, H = stage.clientHeight - 56, land = S.doc.page.land;
   const fit = land ? Math.min(H / last.h, 1.4, Math.max(W / last.w, .5)) : Math.min(W / last.w, 1.4, Math.max(H / last.h, .8)); z = Math.max(.1, fit * userZoom);
-  paper.style.width = last.w * z + 'px'; paper.style.height = last.h * z + 'px'; canvas.style.imageRendering = z * devicePixelRatio >= 1.5 ? 'pixelated' : 'auto'; paper.dataset.shape = S.doc.page.shape; tip.hidden = S.doc.els.length > 0;
+  paper.style.width = last.w * z + 'px'; paper.style.height = last.h * z + 'px'; canvas.style.imageRendering = z * devicePixelRatio >= 1.5 ? 'pixelated' : 'auto'; paper.dataset.shape = S.doc.page.shape; paper.toggleAttribute('data-roll', !!S.doc.page.auto && !land && S.doc.page.shape === 'rect'); tip.hidden = S.doc.els.length > 0;
   dims.textContent = `${fmt(last.w)} × ${fmt(last.h)} mm`;
   layer.replaceChildren(...[...last.items].filter(i => !i.el.locked).sort((a, b) => !(a.el.type === 'frame' && a.el.page) - !(b.el.type === 'frame' && b.el.page)).map(({ el, box }) => { const d = h('div', { class: 'box', 'data-id': el.id, title: titleOf(el) }); place(d, box); return d; })); placeOver();
 }

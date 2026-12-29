@@ -9,7 +9,7 @@ const fonts = { onest: 'Onest', oswald: 'Oswald', anton: 'Anton', caveat: 'Cavea
 let css = '/* Generat de tools/vendor.mjs */\n';
 fs.mkdirSync('vendor/fonts', { recursive: true });
 for (const [id, fam] of Object.entries(fonts)) {
-  for (const w of ['400', '700']) {
+  for (const w of id === 'onest' ? ['400', '500', '600', '700'] : ['400', '700']) {
     const file = path.join(S, '@fontsource', id, w + '.css'); if (!fs.existsSync(file)) continue;
     for (const m of fs.readFileSync(file, 'utf8').matchAll(/@font-face \{([^}]+)\}/g)) {
       const sub = m[1].match(/-(latin|latin-ext)-\d+-normal/); if (!sub) continue;
